@@ -3,66 +3,47 @@ import SwiftUI
 
 struct WardrobeView: View {
     @Binding var category: ClothingCategory?
+    @Binding var search: String
+    @Binding var favoritesOnly: Bool
     let repository: any ClothingRepository
     let images: any ImageStoring
     let ai: any ClothingAnalyzing
     @Query(sort: \ClothingItem.createdAt, order: .reverse) private var items: [ClothingItem]
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var search = ""
     @State private var adding = false
-    @State private var favoritesOnly = false
+    @State private var filtersVisible = true
+    @State private var viewportWidth: CGFloat = 0
 
     var body: some View {
         let filtered = WardrobeViewModel.filtered(items: items, category: category, search: search, favoritesOnly: favoritesOnly)
-        VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    categoryPicker
-                    Spacer()
-                    favoritesToggle
-                }
-                VStack(alignment: .leading) {
-                    categoryPicker
-                    favoritesToggle
-                }
-            }
-            .padding(.horizontal)
-            if filtered.isEmpty {
-                if items.isEmpty {
-                    ContentUnavailableView {
-                        Label("Your Wardrobe Is Empty", systemImage: "hanger")
-                    } description: {
-                        Text("Add a photo of something you wear.")
-                    } actions: {
-                        Button("Add Clothing") { adding = true }.buttonStyle(.borderedProminent)
-                    }
-                } else if favoritesOnly {
-                    ContentUnavailableView {
-                        Label("No Matching Favorites", systemImage: "heart")
-                    } actions: {
-                        Button("Show All Clothes") { favoritesOnly = false }
-                    }
+        let count = WardrobeViewModel.columnCount(for: viewportWidth, isAccessibilitySize: textSize.isAccessibilitySize)
+        ScrollView {
+            VStack(spacing: 0) {
+                filters
+                    .padding(.horizontal, 16)
+                    .onScrollVisibilityChange(threshold: 0.01) { filtersVisible = $0 }
+                if filtered.isEmpty {
+                    emptyState
                 } else {
-                    ContentUnavailableView("No Matching Clothes", systemImage: "magnifyingglass")
-                }
-            } else {
-                GeometryReader { viewport in
-                    ScrollView {
-                        let count = WardrobeViewModel.columnCount(for: viewport.size.width, isAccessibilitySize: textSize.isAccessibilitySize)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: count), spacing: 20) {
-                            ForEach(filtered) { item in
-                                NavigationLink(value: item.id) {
-                                    ClothingCard(item: item, images: images)
-                                }
-                                .buttonStyle(.plain)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: count), spacing: 20) {
+                        ForEach(filtered) { item in
+                            NavigationLink(value: item.id) {
+                                ClothingCard(item: item, images: images)
                             }
+                            .buttonStyle(.plain)
                         }
-                        .padding(16)
                     }
+                    .padding(16)
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            geometry.size.width
+        } action: { width in
+            viewportWidth = width
+        }
         .navigationTitle("Wardrobe")
+        .navigationBarTitleDisplayMode(.large)
         .navigationDestination(for: UUID.self) { id in
             if let item = items.first(where: { $0.id == id }) {
                 ClothingDetail(item: item, repository: repository, images: images, ai: ai)
@@ -70,9 +51,63 @@ struct WardrobeView: View {
                 ContentUnavailableView("Clothing Unavailable", systemImage: "hanger")
             }
         }
-        .searchable(text: $search, prompt: "Search clothes or colors")
-        .toolbar { Button("Add Clothing", systemImage: "plus") { adding = true } }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search clothes or colors")
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !filtersVisible {
+                    Menu {
+                        categoryPicker.pickerStyle(.inline)
+                    } label: {
+                        Label("Categories", systemImage: category == nil
+                              ? "line.3.horizontal.decrease.circle"
+                              : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityValue(category.map { Text($0.title) } ?? Text("All Categories"))
+
+                    Button("Favorites", systemImage: favoritesOnly ? "heart.fill" : "heart") {
+                        favoritesOnly.toggle()
+                    }
+                    .accessibilityAddTraits(favoritesOnly ? .isSelected : [])
+                }
+                Button("Add Clothing", systemImage: "plus") { adding = true }
+            }
+        }
         .sheet(isPresented: $adding) { ClothingEditor(item: nil, repository: repository, images: images, ai: ai) }
+    }
+
+    private var filters: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                categoryPicker
+                Spacer()
+                favoritesToggle
+            }
+            VStack(alignment: .leading) {
+                categoryPicker
+                favoritesToggle
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if items.isEmpty {
+            ContentUnavailableView {
+                Label("Your Wardrobe Is Empty", systemImage: "hanger")
+            } description: {
+                Text("Add a photo of something you wear.")
+            } actions: {
+                Button("Add Clothing") { adding = true }.buttonStyle(.borderedProminent)
+            }
+        } else if favoritesOnly {
+            ContentUnavailableView {
+                Label("No Matching Favorites", systemImage: "heart")
+            } actions: {
+                Button("Show All Clothes") { favoritesOnly = false }
+            }
+        } else {
+            ContentUnavailableView("No Matching Clothes", systemImage: "magnifyingglass")
+        }
     }
 
     private var categoryPicker: some View {

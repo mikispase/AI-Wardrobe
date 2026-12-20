@@ -26,14 +26,22 @@ struct ContentView: View {
                     HomeView(
                         clothing: repository, outfits: outfits, images: images, ai: ai,
                         generate: { navigation.outfitSheet = .generator },
-                        showCategory: navigation.openWardrobe,
+                        showAllClothing: { navigation.openWardrobe(nil) },
+                        showCategories: navigation.openCategories,
                         showSaved: navigation.openSavedOutfits
                     )
                 }
             }
             Tab("Wardrobe", systemImage: "hanger", value: .wardrobe) {
                 NavigationStack(path: $navigation.wardrobePath) {
-                    WardrobeView(category: $navigation.category, repository: repository, images: images, ai: ai)
+                    WardrobeView(
+                        category: $navigation.category, search: $navigation.wardrobeSearch,
+                        favoritesOnly: $navigation.wardrobeFavoritesOnly,
+                        repository: repository, images: images, ai: ai
+                    )
+                    .navigationDestination(for: WardrobeRoute.self) { _ in
+                        WardrobeCategoriesView { navigation.openWardrobe($0) }
+                    }
                 }
             }
             Tab("Outfits", systemImage: "square.grid.2x2", value: .outfits) {

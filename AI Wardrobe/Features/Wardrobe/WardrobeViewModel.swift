@@ -2,6 +2,10 @@ import Foundation
 import Observation
 
 enum WardrobeViewModel {
+    static func categoryCounts(in items: [ClothingItem]) -> [ClothingCategory: Int] {
+        Dictionary(grouping: items, by: \.category).mapValues(\.count)
+    }
+
     static func filtered(
         items: [ClothingItem], category: ClothingCategory?, search: String, favoritesOnly: Bool
     ) -> [ClothingItem] {

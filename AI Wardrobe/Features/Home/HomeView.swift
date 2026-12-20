@@ -7,7 +7,8 @@ struct HomeView: View {
     let images: any ImageStoring
     let ai: any ClothingAnalyzing
     let generate: () -> Void
-    let showCategory: (ClothingCategory?) -> Void
+    let showAllClothing: () -> Void
+    let showCategories: () -> Void
     let showSaved: () -> Void
 
     @Query(sort: \ClothingItem.createdAt, order: .reverse) private var items: [ClothingItem]
@@ -22,7 +23,6 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 28) {
                 hero
                 statistics
-                if !categories.isEmpty { categoryLinks }
                 recentClothing
                 savedOutfits
             }
@@ -68,29 +68,14 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var statisticTiles: some View {
-        HomeStatisticTile(title: "Clothing Items", count: items.count)
-        HomeStatisticTile(title: "Categories", count: categories.count)
-        HomeStatisticTile(title: "Saved Outfits", count: saved.count)
-    }
-
-    private var categoryLinks: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Categories").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            ScrollView(.horizontal) {
-                HStack {
-                    ForEach(categories) { category in
-                        Button { showCategory(category) } label: { Text(category.title) }
-                            .buttonStyle(.bordered)
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-        }
+        HomeStatisticTile(title: "Clothing Items", count: items.count, action: showAllClothing)
+        HomeStatisticTile(title: "Categories", count: categories.count, action: showCategories)
+        HomeStatisticTile(title: "Saved Outfits", count: saved.count, action: showSaved)
     }
 
     private var recentClothing: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HomeSectionHeader(title: "Recently Added", actionTitle: "View Wardrobe") { showCategory(nil) }
+            HomeSectionHeader(title: "Recently Added", actionTitle: "View Wardrobe", action: showAllClothing)
             if items.isEmpty {
                 Text("Your latest additions will appear here.").foregroundStyle(.secondary)
             } else {
@@ -135,16 +120,29 @@ struct HomeView: View {
 private struct HomeStatisticTile: View {
     let title: LocalizedStringKey
     let count: Int
+    let action: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(count, format: .number).font(.title2.monospacedDigit())
-            Text(title).font(.caption).foregroundStyle(.secondary)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(count, format: .number).font(.title2.monospacedDigit())
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.forward")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(.background, in: .rect(cornerRadius: 16))
+            .contentShape(.rect(cornerRadius: 16))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.background, in: .rect(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(count, format: .number))
     }
 }
 
