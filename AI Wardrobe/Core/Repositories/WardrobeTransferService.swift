@@ -5,6 +5,7 @@ struct WardrobeImportResult {
     var clothing = 0
     var outfits = 0
     var history = 0
+    var plans = 0
     var skipped = 0
 }
 
@@ -17,6 +18,7 @@ struct WardrobeTransferService {
         let clothing = try context.fetch(FetchDescriptor<ClothingItem>())
         let outfits = try context.fetch(FetchDescriptor<Outfit>())
         let history = try context.fetch(FetchDescriptor<OutfitWear>())
+        let plans = try context.fetch(FetchDescriptor<OutfitPlan>())
         let manifest = WardrobeArchiveManifest(
             clothing: clothing.map { item in
                 .init(
@@ -36,6 +38,12 @@ struct WardrobeTransferService {
                 .init(
                     outfitID: entry.outfitID, name: entry.outfitName, clothingIDs: entry.clothingIDs,
                     clothingNames: entry.clothingNames, dayKey: entry.dayKey, recordedAt: entry.recordedAt
+                )
+            },
+            plans: plans.map {
+                .init(
+                    outfitID: $0.outfitID, dayKey: $0.dayKey, createdAt: $0.createdAt,
+                    clothingIDs: $0.clothingIDs, clothingNames: $0.clothingNames
                 )
             }
         )
@@ -90,6 +98,7 @@ struct WardrobeTransferService {
         var clothing = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<ClothingItem>()).map { ($0.id, $0) })
         let outfits = Set(try context.fetch(FetchDescriptor<Outfit>()).map(\.id))
         let history = Set(try context.fetch(FetchDescriptor<OutfitWear>()).map(\.key))
+        let plans = Set(try context.fetch(FetchDescriptor<OutfitPlan>()).map(\.key))
         var result = WardrobeImportResult()
 
         for record in manifest.clothing {
@@ -142,6 +151,18 @@ struct WardrobeTransferService {
                 clothingNames: record.clothingNames, dayKey: record.dayKey, recordedAt: record.recordedAt
             ))
             result.history += 1
+        }
+        for record in manifest.plans ?? [] {
+            let key = OutfitWear.entryKey(outfitID: record.outfitID, dayKey: record.dayKey)
+            guard !plans.contains(key) else {
+                result.skipped += 1
+                continue
+            }
+            context.insert(OutfitPlan(
+                outfitID: record.outfitID, dayKey: record.dayKey, createdAt: record.createdAt,
+                clothingIDs: record.clothingIDs, clothingNames: record.clothingNames
+            ))
+            result.plans += 1
         }
         return result
     }

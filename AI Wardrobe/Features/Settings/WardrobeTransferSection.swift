@@ -23,6 +23,7 @@ struct WardrobeTransferSection: View {
                     Text("Clothing added: \(importResult.clothing)")
                     Text("Outfits added: \(importResult.outfits)")
                     Text("Calendar entries added: \(importResult.history)")
+                    if importResult.plans > 0 { Text("Planned outfits added: \(importResult.plans)") }
                     if importResult.skipped > 0 { Text("Existing records skipped: \(importResult.skipped)") }
                 }
                 .font(.subheadline)
@@ -80,6 +81,9 @@ private struct WardrobeImportConfirmation: View {
                     TransferCountRow(title: "Clothing Items", count: manifest.clothing.count)
                     TransferCountRow(title: "Saved Outfits", count: manifest.outfits.count)
                     TransferCountRow(title: "Calendar Entries", count: manifest.history.count)
+                    if let plans = manifest.plans, !plans.isEmpty {
+                        TransferCountRow(title: "Planned Outfits", count: plans.count)
+                    }
                 }
                 Section {
                     if model.isImporting {

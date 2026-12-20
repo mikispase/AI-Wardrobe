@@ -6,7 +6,7 @@ struct HomeView: View {
     let outfits: any OutfitRepository
     let images: any ImageStoring
     let ai: any ClothingAnalyzing
-    let generate: () -> Void
+    let openOutfitSheet: (OutfitSheet) -> Void
     let showAllClothing: () -> Void
     let showCategories: () -> Void
     let showSaved: () -> Void
@@ -22,6 +22,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 hero
+                HomePlannedOutfits(outfits: saved, wardrobe: items, images: images)
                 statistics
                 recentClothing
                 savedOutfits
@@ -35,7 +36,7 @@ struct HomeView: View {
         .toolbar {
             if !isGenerateButtonVisible {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Generate Outfit", systemImage: "sparkles", action: generate)
+                    Button("Generate Outfit", systemImage: "sparkles") { openOutfitSheet(.generator) }
                 }
             }
         }
@@ -49,15 +50,26 @@ struct HomeView: View {
             Text("Style your wardrobe")
                 .font(.system(.largeTitle, design: .serif).weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            Button("Generate Outfit", systemImage: "sparkles", action: generate)
+            Button("Generate Outfit", systemImage: "sparkles") { openOutfitSheet(.generator) }
                 .buttonStyle(.borderedProminent)
                 .onScrollVisibilityChange(threshold: 0.01) { isVisible in
                     isGenerateButtonVisible = isVisible
                 }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { secondaryActions }
+                VStack(alignment: .leading, spacing: 8) { secondaryActions }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(24)
         .background(.background, in: .rect(cornerRadius: 24))
+    }
+
+    @ViewBuilder private var secondaryActions: some View {
+        Button("Create Outfit", systemImage: "plus") { openOutfitSheet(.manual) }
+            .buttonStyle(.bordered)
+        Button("Calendar", systemImage: "calendar") { openOutfitSheet(.calendar) }
+            .buttonStyle(.bordered)
     }
 
     private var statistics: some View {

@@ -119,9 +119,10 @@ private struct OutfitPhotoPicker: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var search = ""
 
-    private var visible: [ClothingItem] { ClothingPhotoSelectionModel.matching(items, search: search) }
-
     var body: some View {
+        let selectedIDs: Set<UUID> = selectedID.map { [$0] } ?? []
+        let visible = ClothingPhotoSelectionModel.matching(items, search: search, selectedIDs: selectedIDs)
+
         NavigationStack {
             Group {
                 if visible.isEmpty {
@@ -133,8 +134,9 @@ private struct OutfitPhotoPicker: View {
                             spacing: 16
                         ) {
                             ForEach(visible) { item in
-                                ClothingSelectionCard(item: item, images: images, selected: selectedID == item.id) {
-                                    onSelect(item.id)
+                                let isSelected = selectedID == item.id
+                                ClothingSelectionCard(item: item, images: images, selected: isSelected) {
+                                    onSelect(isSelected ? nil : item.id)
                                     dismiss()
                                 }
                             }

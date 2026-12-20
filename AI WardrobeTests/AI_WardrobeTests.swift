@@ -25,7 +25,7 @@ struct WardrobeRepositoryTests {
             ))
             try store.mainContext.save()
         }
-        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self])
+        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self, OutfitPlan.self])
         let upgraded = try ModelContainer(
             for: schema,
             configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)]
@@ -155,6 +155,144 @@ struct WardrobeRepositoryTests {
         #expect(try fixture.outfits.recentOutfits(endingOn: date, timeZone: .gmt) == [Set(included.clothingItems.map(\.id))])
     }
 
+    @Test func savesGeneratedOutfitAndWearEntryTogether() throws {
+        let fixture = try RepositoryFixture()
+        defer { fixture.cleanup() }
+        let dress = try fixture.insert(.dresses)
+        let shoes = try fixture.insert(.shoes)
+        let context = fixture.container.mainContext
+        let date = try Date("2026-12-19T23:30:00Z", strategy: .iso8601)
+        let zone = try #require(TimeZone(secondsFromGMT: 3600))
+        var suggestion = OutfitSuggestion(name: "Generated Look", clothingIDs: [dress.id], explanation: "")
+
+        #expect(throws: WardrobeAIError.self) {
+            try fixture.outfits.save(suggestion, preferences: OutfitPreferences(), favorite: true, wornOn: date, timeZone: zone)
+        }
+        #expect(try context.fetchCount(FetchDescriptor<Outfit>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<OutfitWear>()) == 0)
+
+        suggestion.clothingIDs.append(shoes.id)
+        let saved = try fixture.outfits.save(
+            suggestion, preferences: OutfitPreferences(), favorite: true, wornOn: date, timeZone: zone
+        )
+        let entry = try #require(context.fetch(FetchDescriptor<OutfitWear>()).first)
+        #expect(entry.outfitID == saved.id)
+        #expect(entry.dayKey == 20261220)
+        #expect(Set(entry.clothingIDs) == [dress.id, shoes.id])
+        #expect(saved.isFavorite)
+        _ = try fixture.outfits.save(suggestion, preferences: OutfitPreferences(), favorite: false)
+        #expect(try context.fetchCount(FetchDescriptor<OutfitWear>()) == 1)
+    }
+
+    @Test func editsPlanWithoutChangingItsSavedOutfit() throws {
+        let fixture = try RepositoryFixture()
+        defer { fixture.cleanup() }
+        let dress = try fixture.insert(.dresses)
+        let shoes = try fixture.insert(.shoes)
+        let replacement = try fixture.insert(.jackets)
+        let outfit = try fixture.saveOutfit([dress, shoes])
+        let context = fixture.container.mainContext
+        let first = Date.now.addingTimeInterval(172_800)
+        let second = first.addingTimeInterval(172_800)
+        try fixture.outfits.planOutfit(outfit, on: first, timeZone: .gmt)
+        let plan = try #require(context.fetch(FetchDescriptor<OutfitPlan>()).first)
+        let originalKey = plan.key
+
+        try fixture.outfits.planOutfit(outfit, on: second, timeZone: .gmt)
+        #expect(throws: OutfitPlanError.alreadyPlanned) {
+            try fixture.outfits.updatePlan(plan, on: second, timeZone: .gmt, replacementIDs: nil)
+        }
+        #expect(plan.key == originalKey)
+
+        let ids: Set<UUID> = [dress.id, shoes.id, replacement.id]
+        try fixture.outfits.updatePlan(plan, on: second, timeZone: .gmt, replacementIDs: ids)
+        #expect(plan.outfitID != outfit.id)
+        #expect(plan.dayKey == OutfitWear.dayKey(for: second, timeZone: .gmt))
+        #expect(Set(plan.clothingIDs ?? []) == ids)
+        #expect(Set(outfit.clothingItems.map(\.id)) == [dress.id, shoes.id])
+        #expect(try context.fetchCount(FetchDescriptor<OutfitPlan>()) == 2)
+
+        try fixture.outfits.markPlanWorn(plan, now: second, timeZone: .gmt)
+        let entry = try #require(context.fetch(FetchDescriptor<OutfitWear>()).first)
+        #expect(Set(entry.clothingIDs) == ids)
+    }
+
+    @Test func homeShowsSavedPlansForTodayAndTomorrow() throws {
+        let fixture = try RepositoryFixture()
+        defer { fixture.cleanup() }
+        let item = try fixture.insert(.dresses)
+        let now = Date.now
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: now))
+        let later = try #require(calendar.date(byAdding: .day, value: 2, to: now))
+        for date in [now, tomorrow, later] {
+            try fixture.outfits.planOutfit(clothingIDs: [item.id], on: date, timeZone: .gmt)
+        }
+
+        let context = fixture.container.mainContext
+        let plans = try context.fetch(FetchDescriptor<OutfitPlan>())
+        let upcoming = HomeViewModel.upcomingPlans(plans, on: now, calendar: calendar)
+        #expect(upcoming.today.map(\.dayKey) == [OutfitWear.dayKey(for: now, timeZone: .gmt)])
+        #expect(upcoming.tomorrow.map(\.dayKey) == [OutfitWear.dayKey(for: tomorrow, timeZone: .gmt)])
+        #expect(try context.fetchCount(FetchDescriptor<OutfitWear>()) == 0)
+    }
+
+    @Test func convertsAPlannedOutfitToWearHistoryOnItsScheduledDay() throws {
+        let fixture = try RepositoryFixture()
+        defer { fixture.cleanup() }
+        let outfit = try fixture.saveOutfit([fixture.insert(.dresses), fixture.insert(.shoes)])
+        let now = Date()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: now))
+        let context = fixture.container.mainContext
+
+        let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: now))
+        #expect(throws: OutfitPlanError.pastDate) {
+            try fixture.outfits.planOutfit(outfit, on: yesterday, timeZone: .gmt)
+        }
+        try fixture.outfits.planOutfit(outfit, on: tomorrow, timeZone: .gmt)
+        try fixture.outfits.planOutfit(outfit, on: tomorrow, timeZone: .gmt)
+        let plans = try context.fetch(FetchDescriptor<OutfitPlan>())
+        #expect(plans.count == 1)
+        #expect(try fixture.outfits.recentOutfits(endingOn: tomorrow, timeZone: .gmt).isEmpty)
+        let plan = try #require(plans.first)
+
+        #expect(throws: OutfitPlanError.tooEarly) {
+            try fixture.outfits.markPlanWorn(plan, now: now, timeZone: .gmt)
+        }
+        try fixture.outfits.markPlanWorn(plan, now: tomorrow, timeZone: .gmt)
+        #expect(try context.fetchCount(FetchDescriptor<OutfitPlan>()) == 0)
+        let entry = try #require(context.fetch(FetchDescriptor<OutfitWear>()).first)
+        #expect(entry.outfitID == outfit.id)
+        #expect(entry.dayKey == OutfitWear.dayKey(for: tomorrow, timeZone: .gmt))
+    }
+
+    @Test func plansSelectedClothesAndRecordsThemWithoutASavedOutfit() throws {
+        let fixture = try RepositoryFixture()
+        defer { fixture.cleanup() }
+        let shirt = try fixture.insert(.shirts)
+        let trousers = try fixture.insert(.trousers)
+        let ids: Set<UUID> = [shirt.id, trousers.id]
+        let future = Date.now.addingTimeInterval(172_800)
+        let context = fixture.container.mainContext
+
+        try fixture.outfits.planOutfit(clothingIDs: ids, on: future, timeZone: .gmt)
+        try fixture.outfits.planOutfit(clothingIDs: ids, on: future, timeZone: .gmt)
+        let plans = try context.fetch(FetchDescriptor<OutfitPlan>())
+        #expect(plans.count == 1)
+        let plan = try #require(plans.first)
+        #expect(Set(plan.clothingIDs ?? []) == ids)
+        #expect(try context.fetchCount(FetchDescriptor<Outfit>()) == 0)
+
+        try fixture.outfits.markPlanWorn(plan, now: future, timeZone: .gmt)
+        let entry = try #require(context.fetch(FetchDescriptor<OutfitWear>()).first)
+        #expect(Set(entry.clothingIDs) == ids)
+        #expect(try context.fetchCount(FetchDescriptor<OutfitPlan>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<Outfit>()) == 0)
+    }
+
     @Test func createsEditsFavoritesAndDeletesClothing() throws {
         let fixture = try RepositoryFixture()
         defer { fixture.cleanup() }
@@ -244,7 +382,7 @@ struct WardrobeRepositoryTests {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self])
+        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self, OutfitPlan.self])
         let storeURL = directory.appending(path: "Test.store")
         let writable = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
         do {
@@ -600,7 +738,7 @@ struct OutfitGenerationTests {
     var outfits: SwiftDataOutfitRepository { SwiftDataOutfitRepository(context: container.mainContext, clothing: clothing) }
 
     init() throws {
-        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self])
+        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self, OutfitPlan.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         container = try ModelContainer(for: schema, configurations: [config])
     }

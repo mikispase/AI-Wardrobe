@@ -37,10 +37,19 @@ nonisolated struct WardrobeArchiveManifest: Codable, Sendable {
         let recordedAt: Date
     }
 
+    struct PlanRecord: Codable, Sendable {
+        let outfitID: UUID
+        let dayKey: Int
+        let createdAt: Date
+        var clothingIDs: [UUID]? = nil
+        var clothingNames: [String]? = nil
+    }
+
     var version = 1
     var clothing: [ClothingRecord]
     let outfits: [OutfitRecord]
     let history: [WearRecord]
+    var plans: [PlanRecord]? = nil
 }
 
 nonisolated struct WardrobeArchivePhotos: Sendable {
@@ -225,7 +234,16 @@ nonisolated enum WardrobeArchive {
         let clothingIDs = Set(manifest.clothing.map(\.id))
         let outfits = Set(manifest.outfits.map(\.id))
         let wears = Set(manifest.history.map { "\($0.outfitID.uuidString)-\($0.dayKey)" })
+        let plans = manifest.plans ?? []
+        let planKeys = Set(plans.map { "\($0.outfitID.uuidString)-\($0.dayKey)" })
         guard manifest.version == 1,
+              planKeys.count == plans.count,
+              plans.allSatisfy({ plan in
+                  if let ids = plan.clothingIDs, let names = plan.clothingNames {
+                      return !ids.isEmpty && ids.count == names.count && Set(ids).count == ids.count
+                  }
+                  return plan.clothingIDs == nil && plan.clothingNames == nil && outfits.contains(plan.outfitID)
+              }),
               clothingIDs.count == manifest.clothing.count,
               outfits.count == manifest.outfits.count,
               wears.count == manifest.history.count,

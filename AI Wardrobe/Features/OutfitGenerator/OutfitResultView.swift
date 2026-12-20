@@ -47,6 +47,11 @@ struct OutfitResultView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!isValid)
+                Button("Save & Mark as Worn", systemImage: "calendar.badge.plus") {
+                    if model.save(markAsWorn: true) { onSave() }
+                }
+                .buttonStyle(.bordered)
+                .disabled(!isValid)
                 Button("Generate Another Outfit", systemImage: "sparkles") {
                     regenerate()
                     dismiss()
@@ -69,9 +74,15 @@ struct OutfitResultView: View {
                         ContentUnavailableView("No Suitable Replacement", systemImage: "hanger")
                     }
                     ForEach(options) { item in
-                        Button(item.name) {
+                        Button {
                             model.replace(original, with: item)
                             replacementTarget = nil
+                        } label: {
+                            HStack(spacing: 12) {
+                                ClothingPhotoView(item: item, images: images)
+                                    .frame(width: 60, height: 60)
+                                Text(item.name)
+                            }
                         }
                     }
                 }

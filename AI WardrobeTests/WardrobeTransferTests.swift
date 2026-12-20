@@ -22,6 +22,9 @@ struct WardrobeTransferTests {
         )
         let date = try Date("2026-12-16T12:00:00Z", strategy: .iso8601)
         try source.outfits.recordWear(of: outfit, on: date, timeZone: .gmt)
+        let future = Date.now.addingTimeInterval(172_800)
+        try source.outfits.planOutfit(outfit, on: future, timeZone: .gmt)
+        try source.outfits.planOutfit(clothingIDs: [dress.id], on: future, timeZone: .gmt)
 
         let file = try await source.transfer.export()
         defer { file.remove() }
@@ -34,6 +37,7 @@ struct WardrobeTransferTests {
         #expect(imported.clothing == 2)
         #expect(imported.outfits == 1)
         #expect(imported.history == 1)
+        #expect(imported.plans == 2)
         #expect(imported.skipped == 0)
 
         let importedDress = try #require(destination.clothing.allItems().first { $0.id == dress.id })
@@ -60,13 +64,20 @@ struct WardrobeTransferTests {
         #expect(entry.outfitID == outfit.id)
         #expect(Set(entry.clothingIDs) == [dress.id, shoes.id])
 
+        let storedPlans = try destination.context.fetch(FetchDescriptor<OutfitPlan>())
+        let plan = try #require(storedPlans.first { $0.clothingIDs == nil })
+        #expect(storedPlans.contains { $0.clothingIDs == [dress.id] })
+        #expect(plan.outfitID == outfit.id)
+        #expect(plan.dayKey == OutfitWear.dayKey(for: future, timeZone: .gmt))
+
         importedDress.name = "Local Edit"
         try destination.context.save()
         let repeated = try await destination.transfer.importWardrobe(preview)
         #expect(repeated.clothing == 0)
         #expect(repeated.outfits == 0)
         #expect(repeated.history == 0)
-        #expect(repeated.skipped == 4)
+        #expect(repeated.plans == 0)
+        #expect(repeated.skipped == 6)
         #expect(importedDress.name == "Local Edit")
         #expect(try FileManager.default.contentsOfDirectory(atPath: destination.images.directory.path).count == 3)
     }
@@ -125,7 +136,7 @@ private struct Store {
     var transfer: WardrobeTransferService { WardrobeTransferService(context: context, images: images) }
 
     init() throws {
-        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self])
+        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self, OutfitPlan.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         container = try ModelContainer(for: schema, configurations: [config])
     }

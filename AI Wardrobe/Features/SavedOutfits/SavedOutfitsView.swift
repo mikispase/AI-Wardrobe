@@ -138,6 +138,7 @@ struct SavedOutfitDetail: View {
     let images: any ImageStoring
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
+    @State private var showingEditor = false
     @State private var model: SavedOutfitsModel
     @Query private var wearHistory: [OutfitWear]
     @Environment(\.scenePhase) private var scenePhase
@@ -179,9 +180,19 @@ struct SavedOutfitDetail: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.refreshToday() }
         }
-        .toolbar {
-            NavigationLink {
+        .sheet(isPresented: $showingEditor) {
+            NavigationStack {
                 ManualOutfitView(repository: repository, images: images, editing: outfit)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close", systemImage: "xmark") { showingEditor = false }
+                        }
+                    }
+            }
+        }
+        .toolbar {
+            Button {
+                showingEditor = true
             } label: {
                 Label("Edit Outfit", systemImage: "pencil")
             }

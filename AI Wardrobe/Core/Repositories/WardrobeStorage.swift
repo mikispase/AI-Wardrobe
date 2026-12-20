@@ -15,7 +15,7 @@ struct WardrobeStorage {
         var attributes = URLResourceValues()
         attributes.isExcludedFromBackup = true
         try directory.setResourceValues(attributes)
-        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self])
+        let schema = Schema([ClothingItem.self, Outfit.self, OutfitWear.self, OutfitPlan.self])
         let configuration = ModelConfiguration(
             schema: schema, url: directory.appending(path: "Wardrobe.store"), cloudKitDatabase: .none
         )

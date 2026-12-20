@@ -40,9 +40,12 @@ final class OutfitResultModel {
         suggestion.explanation = ""
     }
 
-    func save() -> Bool {
+    func save(markAsWorn: Bool = false) -> Bool {
         do {
-            _ = try repository.save(suggestion, preferences: preferences, favorite: favorite)
+            _ = try repository.save(
+                suggestion, preferences: preferences, favorite: favorite,
+                wornOn: markAsWorn ? .now : nil, timeZone: .current
+            )
             return true
         } catch {
             errorMessage = error.localizedDescription

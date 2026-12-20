@@ -3,20 +3,28 @@ import SwiftUI
 
 struct WornClothingPicker: View {
     let images: any ImageStoring
+    private let confirmationTitle: LocalizedStringKey
 
     @Query(sort: \ClothingItem.createdAt, order: .reverse) private var wardrobe: [ClothingItem]
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var model: ClothingPhotoSelectionModel
     @State private var search = ""
 
-    init(images: any ImageStoring, onSave: @escaping (Set<UUID>) throws -> Void) {
+    init(
+        images: any ImageStoring, confirmationTitle: LocalizedStringKey = "Add to Calendar",
+        selectedIDs: Set<UUID> = [], onSave: @escaping (Set<UUID>) throws -> Void
+    ) {
         self.images = images
-        _model = State(initialValue: ClothingPhotoSelectionModel(onSave: onSave))
+        self.confirmationTitle = confirmationTitle
+        _model = State(initialValue: ClothingPhotoSelectionModel(selectedIDs: selectedIDs, onSave: onSave))
     }
 
-    private var visible: [ClothingItem] { ClothingPhotoSelectionModel.matching(wardrobe, search: search) }
+    private var visible: [ClothingItem] {
+        ClothingPhotoSelectionModel.matching(wardrobe, search: search, selectedIDs: model.selectedIDs)
+    }
 
     var body: some View {
+        let visible = visible
         Group {
             if wardrobe.isEmpty {
                 ContentUnavailableView("No Clothing Photos", systemImage: "hanger")
@@ -42,7 +50,7 @@ struct WornClothingPicker: View {
         .searchable(text: $search, prompt: "Search clothes or colors")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Add to Calendar", action: model.save)
+                Button(confirmationTitle, action: model.save)
                     .disabled(model.selectedIDs.isEmpty)
             }
         }

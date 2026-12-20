@@ -25,7 +25,7 @@ struct ContentView: View {
                 NavigationStack {
                     HomeView(
                         clothing: repository, outfits: outfits, images: images, ai: ai,
-                        generate: { navigation.outfitSheet = .generator },
+                        openOutfitSheet: { navigation.outfitSheet = $0 },
                         showAllClothing: { navigation.openWardrobe(nil) },
                         showCategories: navigation.openCategories,
                         showSaved: navigation.openSavedOutfits

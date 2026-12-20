@@ -8,6 +8,8 @@ struct OutfitCalendarView: View {
     @Environment(\.calendar) private var calendar
     @Query(sort: \OutfitWear.recordedAt, order: .reverse) private var history: [OutfitWear]
     @Query private var wardrobe: [ClothingItem]
+    @Query(sort: \OutfitPlan.createdAt, order: .reverse) private var plans: [OutfitPlan]
+    @Query private var outfits: [Outfit]
     @State private var model: OutfitCalendarModel
 
     init(images: any ImageStoring, repository: any OutfitRepository) {
@@ -19,11 +21,15 @@ struct OutfitCalendarView: View {
     var body: some View {
         @Bindable var model = model
         let days = Dictionary(grouping: history, by: \.dayKey)
-        let selected = days[OutfitWear.dayKey(for: model.selectedDate, timeZone: calendar.timeZone)] ?? []
+        let plannedDays = Dictionary(grouping: plans, by: \.dayKey)
+        let selectedKey = OutfitWear.dayKey(for: model.selectedDate, timeZone: calendar.timeZone)
+        let selected = days[selectedKey] ?? []
+        let planned = plannedDays[selectedKey] ?? []
+        let isFuture = model.isFuture(model.selectedDate, calendar: calendar)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 monthPicker
-                OutfitCalendarGrid(model: model, days: days)
+                OutfitCalendarGrid(model: model, days: days, plannedDays: plannedDays)
                 VStack(alignment: .leading, spacing: 12) {
                     ViewThatFits(in: .horizontal) {
                         HStack {
@@ -36,10 +42,19 @@ struct OutfitCalendarView: View {
                             addOutfitButton
                         }
                     }
-                    if selected.isEmpty {
-                        Text("No outfits logged for this day.")
+                    if !planned.isEmpty {
+                        PlannedOutfitsSection(
+                            plans: planned, outfits: outfits, wardrobe: wardrobe, images: images,
+                            model: model, isFuture: isFuture
+                        )
+                    }
+                    if selected.isEmpty && planned.isEmpty {
+                        Text(isFuture ? "No outfits planned for this day." : "No outfits logged for this day.")
                             .foregroundStyle(.secondary)
-                    } else {
+                    } else if !selected.isEmpty {
+                        if !planned.isEmpty {
+                            Text("Worn").font(.headline).accessibilityAddTraits(.isHeader)
+                        }
                         ForEach(selected) { entry in
                             OutfitWearCard(entry: entry, wardrobe: wardrobe, images: images) {
                                 model.editingEntry = entry
@@ -61,7 +76,17 @@ struct OutfitCalendarView: View {
                 .disabled(calendar.isDateInToday(model.selectedDate))
         }
         .sheet(item: $model.addingDay) { day in
-            WearEntryPicker(date: day.date, timeZone: calendar.timeZone, repository: repository, images: images)
+            WearEntryPicker(day: day, timeZone: calendar.timeZone, repository: repository, images: images)
+        }
+        .sheet(item: $model.editingPlan) { plan in
+            let items = plan.preview(outfits: outfits, wardrobe: wardrobe)?.items ?? []
+            OutfitPlanEditor(
+                images: images,
+                model: OutfitPlanEditorModel(
+                    plan: plan, date: model.selectedDate, calendar: calendar, items: items, repository: repository
+                ),
+                onSaved: model.showDate
+            )
         }
         .sheet(item: $model.editingEntry) { entry in
             WearEntryEditor(entry: entry, date: model.selectedDate, repository: repository) { date in
@@ -93,8 +118,17 @@ struct OutfitCalendarView: View {
     }
 
     private var addOutfitButton: some View {
-        Button("Add Outfit", systemImage: "plus") { model.addOutfit(on: model.selectedDate, calendar: calendar) }
-            .buttonStyle(.bordered)
+        let date = model.selectedDate
+        return Group {
+            if calendar.isDateInToday(date) {
+                Menu("Add Outfit", systemImage: "plus") {
+                    CalendarOutfitActions(date: date, model: model)
+                }
+            } else {
+                CalendarOutfitActions(date: date, model: model)
+            }
+        }
+        .buttonStyle(.bordered)
     }
 
     private var monthPicker: some View {
@@ -111,7 +145,6 @@ struct OutfitCalendarView: View {
             Button("Next Month", systemImage: "chevron.forward") { model.changeMonth(by: 1, calendar: calendar) }
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
-                .disabled(calendar.isDate(model.displayedMonth, equalTo: .now, toGranularity: .month))
         }
         .buttonStyle(.plain)
     }
@@ -120,6 +153,7 @@ struct OutfitCalendarView: View {
 private struct OutfitCalendarGrid: View {
     let model: OutfitCalendarModel
     let days: [Int: [OutfitWear]]
+    let plannedDays: [Int: [OutfitPlan]]
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
 
@@ -136,7 +170,10 @@ private struct OutfitCalendarGrid: View {
             ForEach(cells.indices, id: \.self) { index in
                 if let date = cells[index] {
                     let key = OutfitWear.dayKey(for: date, timeZone: calendar.timeZone)
-                    OutfitCalendarDay(date: date, count: days[key]?.count ?? 0, model: model)
+                    OutfitCalendarDay(
+                        date: date, count: days[key]?.count ?? 0,
+                        plannedCount: plannedDays[key]?.count ?? 0, model: model
+                    )
                 } else {
                     Color.clear.frame(height: 44).accessibilityHidden(true)
                 }
@@ -150,21 +187,27 @@ private struct OutfitCalendarGrid: View {
 private struct OutfitCalendarDay: View {
     let date: Date
     let count: Int
+    let plannedCount: Int
     let model: OutfitCalendarModel
     @Environment(\.calendar) private var calendar
 
     var body: some View {
         let isSelected = calendar.isDate(model.selectedDate, inSameDayAs: date)
         let isToday = calendar.isDateInToday(date)
+        let markerColor = isSelected ? Color(uiColor: .systemBackground) : Color.accentColor
         Button {
             model.selectedDate = date
         } label: {
             VStack(spacing: 3) {
                 Text(date, format: .dateTime.day())
                     .font(isToday ? .body.bold() : .body)
-                Circle()
-                    .fill(count > 0 ? (isSelected ? Color(uiColor: .systemBackground) : Color.accentColor) : .clear)
-                    .frame(width: 5, height: 5)
+                HStack(spacing: 3) {
+                    Circle().fill(count > 0 ? markerColor : .clear)
+                        .frame(width: 5, height: 5)
+                    RoundedRectangle(cornerRadius: 1)
+                        .strokeBorder(plannedCount > 0 ? markerColor : .clear, lineWidth: 1)
+                        .frame(width: 6, height: 6)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : .primary)
@@ -172,15 +215,34 @@ private struct OutfitCalendarDay: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(date > .now)
         .contextMenu {
-            if date <= .now {
-                Button("Add Outfit", systemImage: "plus") { model.addOutfit(on: date, calendar: calendar) }
-            }
+            CalendarOutfitActions(date: date, model: model)
         }
         .accessibilityLabel(Text(date, format: .dateTime.weekday(.wide).month(.wide).day().year()))
-        .accessibilityValue(count == 0 ? Text("No outfits logged") : Text("Outfits logged: \(count)"))
+        .accessibilityValue(Text("Outfits worn: \(count), planned: \(plannedCount)"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct CalendarOutfitActions: View {
+    let date: Date
+    let model: OutfitCalendarModel
+
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        let isToday = calendar.isDateInToday(date)
+        let isFuture = model.isFuture(date, calendar: calendar)
+        if isToday || isFuture {
+            Button("Plan Outfit", systemImage: "calendar.badge.plus") {
+                model.addOutfit(on: date, isPlanning: true)
+            }
+        }
+        if !isFuture {
+            Button(isToday ? "Log as Worn" : "Add Outfit", systemImage: "plus") {
+                model.addOutfit(on: date, isPlanning: false)
+            }
+        }
     }
 }
 
@@ -273,23 +335,27 @@ private struct WearEntryPicker: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Outfit.createdAt, order: .reverse) private var outfits: [Outfit]
     @Query private var logged: [OutfitWear]
+    @Query private var plans: [OutfitPlan]
     @State private var model: WearEntryModel
 
-    init(date: Date, timeZone: TimeZone, repository: any OutfitRepository, images: any ImageStoring) {
+    init(day: WearDaySelection, timeZone: TimeZone, repository: any OutfitRepository, images: any ImageStoring) {
         self.timeZone = timeZone
         self.images = images
-        _model = State(initialValue: WearEntryModel(date: date, repository: repository))
-        let dayKey = OutfitWear.dayKey(for: date, timeZone: timeZone)
+        _model = State(initialValue: WearEntryModel(date: day.date, repository: repository, isPlanning: day.isPlanning))
+        let dayKey = OutfitWear.dayKey(for: day.date, timeZone: timeZone)
         _logged = Query(filter: #Predicate<OutfitWear> { $0.dayKey == dayKey })
+        _plans = Query(filter: #Predicate<OutfitPlan> { $0.dayKey == dayKey })
     }
 
     var body: some View {
-        let choices = model.unloggedOutfits(outfits, history: logged)
+        let choices = model.selectableOutfits(outfits, history: logged, plans: plans)
         NavigationStack {
             List {
                 Section {
                     NavigationLink {
-                        WornClothingPicker(images: images) { selectedIDs in
+                        WornClothingPicker(
+                            images: images, confirmationTitle: model.isPlanning ? "Add to Plan" : "Add to Calendar"
+                        ) { selectedIDs in
                             try model.addClothing(selectedIDs, timeZone: timeZone)
                             dismiss()
                         }
@@ -302,7 +368,7 @@ private struct WearEntryPicker: View {
                 Section("Saved Outfits") {
                     if choices.isEmpty {
                         ContentUnavailableView(
-                            outfits.isEmpty ? "No Saved Outfits" : "All Outfits Already Logged",
+                            outfits.isEmpty ? "No Saved Outfits" : (model.isPlanning ? "All Outfits Already Planned" : "All Outfits Already Logged"),
                             systemImage: "calendar"
                         )
                     } else {
@@ -323,7 +389,7 @@ private struct WearEntryPicker: View {
                 }
                 if let errorMessage = model.errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
             }
-            .navigationTitle("Add Outfit")
+            .navigationTitle(model.isPlanning ? "Plan Outfit" : "Add Outfit")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }

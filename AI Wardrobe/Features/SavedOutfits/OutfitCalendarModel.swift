@@ -3,6 +3,7 @@ import Observation
 
 struct WearDaySelection: Identifiable {
     let date: Date
+    let isPlanning: Bool
     var id: Date { date }
 }
 
@@ -11,6 +12,7 @@ final class OutfitCalendarModel {
     var selectedDate = Date()
     private(set) var displayedMonth = Date()
     var addingDay: WearDaySelection?
+    var editingPlan: OutfitPlan?
     var editingEntry: OutfitWear?
     var deletingEntry: OutfitWear?
     var errorMessage: String?
@@ -41,10 +43,13 @@ final class OutfitCalendarModel {
         }
     }
 
-    func addOutfit(on date: Date, calendar: Calendar) {
-        guard calendar.startOfDay(for: date) <= calendar.startOfDay(for: .now) else { return }
+    func addOutfit(on date: Date, isPlanning: Bool) {
         selectedDate = date
-        addingDay = WearDaySelection(date: date)
+        addingDay = WearDaySelection(date: date, isPlanning: isPlanning)
+    }
+
+    func isFuture(_ date: Date, calendar: Calendar) -> Bool {
+        calendar.compare(date, to: .now, toGranularity: .day) == .orderedDescending
     }
 
     func changeMonth(by amount: Int, calendar: Calendar) {
@@ -63,6 +68,16 @@ final class OutfitCalendarModel {
         displayedMonth = date
     }
 
+    func markWorn(_ plan: OutfitPlan, timeZone: TimeZone) {
+        do { try repository.markPlanWorn(plan, now: .now, timeZone: timeZone) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func delete(_ plan: OutfitPlan) {
+        do { try repository.removePlan(plan) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
     func delete(_ entry: OutfitWear) {
         do { try repository.deleteWear(entry) }
         catch { errorMessage = error.localizedDescription }
@@ -72,18 +87,20 @@ final class OutfitCalendarModel {
 @Observable
 final class WearEntryModel {
     var date: Date
+    let isPlanning: Bool
     var replacementID: UUID?
     private(set) var errorMessage: String?
     private let repository: any OutfitRepository
 
-    init(date: Date, repository: any OutfitRepository) {
+    init(date: Date, repository: any OutfitRepository, isPlanning: Bool = false) {
         self.date = date
+        self.isPlanning = isPlanning
         self.repository = repository
     }
 
-    func unloggedOutfits(_ outfits: [Outfit], history: [OutfitWear]) -> [Outfit] {
-        let loggedIDs = Set(history.map(\.outfitID))
-        return outfits.filter { !loggedIDs.contains($0.id) }
+    func selectableOutfits(_ outfits: [Outfit], history: [OutfitWear], plans: [OutfitPlan]) -> [Outfit] {
+        let excluded = Set(isPlanning ? plans.map(\.outfitID) : history.map(\.outfitID))
+        return outfits.filter { !excluded.contains($0.id) }
     }
 
     func update(_ entry: OutfitWear, timeZone: TimeZone) -> Bool {
@@ -91,16 +108,67 @@ final class WearEntryModel {
     }
 
     func addOutfit(_ outfit: Outfit, timeZone: TimeZone) -> Bool {
-        perform { try repository.recordWear(of: outfit, on: date, timeZone: timeZone) }
+        perform {
+            if isPlanning { try repository.planOutfit(outfit, on: date, timeZone: timeZone) }
+            else { try repository.recordWear(of: outfit, on: date, timeZone: timeZone) }
+        }
     }
 
     func addClothing(_ ids: Set<UUID>, timeZone: TimeZone) throws {
-        try repository.recordWear(clothingIDs: ids, on: date, timeZone: timeZone)
+        if isPlanning { try repository.planOutfit(clothingIDs: ids, on: date, timeZone: timeZone) }
+        else { try repository.recordWear(clothingIDs: ids, on: date, timeZone: timeZone) }
     }
 
     private func perform(_ action: () throws -> Void) -> Bool {
         do {
             try action()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+}
+
+
+@Observable
+final class OutfitPlanEditorModel {
+    var date: Date
+    var choosingClothes = false
+    private(set) var selectedIDs: Set<UUID>
+    private(set) var errorMessage: String?
+    let earliestDate: Date
+
+    private let originalIDs: Set<UUID>
+    private let plan: OutfitPlan
+    private let repository: any OutfitRepository
+
+    init(
+        plan: OutfitPlan, date: Date, calendar: Calendar, items: [ClothingItem], repository: any OutfitRepository
+    ) {
+        let today = calendar.startOfDay(for: .now)
+        let ids = Set(items.map(\.id))
+        self.earliestDate = today
+        self.date = max(date, today)
+        self.originalIDs = ids
+        self.selectedIDs = ids
+        self.plan = plan
+        self.repository = repository
+    }
+
+    func selectedClothes(in wardrobe: [ClothingItem]) -> [ClothingItem] {
+        wardrobe.filter { selectedIDs.contains($0.id) }
+    }
+
+    func choose(_ ids: Set<UUID>) {
+        selectedIDs = ids
+        choosingClothes = false
+    }
+
+    func save(timeZone: TimeZone) -> Bool {
+        do {
+            let replacementIDs = selectedIDs == originalIDs ? nil : selectedIDs
+            try repository.updatePlan(plan, on: date, timeZone: timeZone, replacementIDs: replacementIDs)
             return true
         } catch {
             errorMessage = error.localizedDescription
