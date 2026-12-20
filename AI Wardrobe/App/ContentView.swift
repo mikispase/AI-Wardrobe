@@ -5,7 +5,7 @@ enum WardrobeTab: Hashable {
 }
 
 enum OutfitSheet: String, Identifiable {
-    case generator, manual, calendar
+    case generator, manual, calendar, chat
 
     var id: Self { self }
 }
@@ -83,6 +83,8 @@ private struct OutfitSheetContent: View {
                 ManualOutfitView(repository: outfits, images: images)
             case .calendar:
                 OutfitCalendarView(images: images, repository: outfits)
+            case .chat:
+                WardrobeChatView(clothing: repository, outfits: outfits, images: images, ai: ai)
             }
         }
         .toolbar {

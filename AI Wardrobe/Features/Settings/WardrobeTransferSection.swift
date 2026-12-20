@@ -2,15 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct WardrobeTransferSection: View {
-    @State private var presentsImporter = false
-    @State private var model: WardrobeTransferModel
-
-    init(transfer: WardrobeTransferService) {
-        _model = State(initialValue: WardrobeTransferModel(transfer: transfer))
-    }
+    let model: WardrobeTransferModel
+    @Binding var presentsImporter: Bool
 
     var body: some View {
-        @Bindable var model = model
         Section {
             Button("Export Wardrobe", systemImage: "square.and.arrow.up") { model.prepareExport() }
                 .disabled(model.progress != nil)
@@ -33,7 +28,15 @@ struct WardrobeTransferSection: View {
         } footer: {
             Text("Move clothing, photos, outfits, and calendar history using a backup file.")
         }
-        .fileImporter(isPresented: $presentsImporter, allowedContentTypes: [.data]) { result in
+    }
+}
+
+struct WardrobeTransferPresentation: ViewModifier {
+    @Bindable var model: WardrobeTransferModel
+    @Binding var presentsImporter: Bool
+
+    func body(content: Content) -> some View {
+        content.fileImporter(isPresented: $presentsImporter, allowedContentTypes: [.data]) { result in
             model.handleImportFile(result)
         }
         .sheet(item: $model.sheet, onDismiss: model.cleanupFile) { item in

@@ -49,7 +49,7 @@ final class OutfitWeatherModel {
     static func displayTemperature(_ temperature: Measurement<UnitTemperature>) -> String {
         let rounded = temperature.converted(to: .celsius).value.rounded()
         return Measurement(value: rounded == 0 ? 0 : rounded, unit: UnitTemperature.celsius)
-            .formatted(.measurement(width: .abbreviated, usage: .asProvided))
+            .formatted(.measurement(width: .abbreviated, usage: .asProvided).locale(AppLanguage.current.locale))
     }
 }
 

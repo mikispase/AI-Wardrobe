@@ -86,6 +86,7 @@ struct ClothingEditor: View {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                .disabled(model.isSaving)
                 Section("Details") {
                     TextField("Name", text: $model.draft.name)
                     Picker("Category", selection: $model.draft.category) {
@@ -97,8 +98,11 @@ struct ClothingEditor: View {
                         ForEach(ClothingStyle.allCases) { Text($0.title).tag($0) }
                     }
                     TextField("Description", text: $model.draft.description, axis: .vertical)
+                    if model.translatedText != nil {
+                        ClothingTranslationAttribution()
+                    }
                 }
-                .disabled(model.isAnalyzing)
+                .disabled(model.isAnalyzing || model.isSaving)
                 Section("Suitable Seasons") {
                     ForEach(Season.allCases) { season in
                         Toggle(isOn: Binding(
@@ -110,13 +114,14 @@ struct ClothingEditor: View {
                         )) { Text(season.title) }
                     }
                 }
-                .disabled(model.isAnalyzing)
+                .disabled(model.isAnalyzing || model.isSaving)
             }
             .navigationTitle(item == nil ? "Add Clothing" : "Edit Clothing")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { if model.save() { dismiss() } }.disabled(model.isLoading || model.isAnalyzing)
+                    Button("Save") { model.startSave { dismiss() } }
+                        .disabled(model.isLoading || model.isAnalyzing || model.isSaving)
                 }
             }
             .onChange(of: selection) { _, value in model.importSelection(value) }
@@ -132,7 +137,9 @@ struct ClothingEditor: View {
                 set: { if !$0 { model.duplicatePhoto = nil } }
             ), presenting: model.duplicatePhoto) { match in
                 Button("View Existing") { existingItem = match }
-                Button(item == nil ? "Add Anyway" : "Save Anyway") { if model.save(allowDuplicate: true) { dismiss() } }
+                Button(item == nil ? "Add Anyway" : "Save Anyway") {
+                    model.startSave(allowDuplicate: true) { dismiss() }
+                }
                 Button("Cancel", role: .cancel) {}
             } message: { match in
                 Text("This photo is already used by “\(match.name)”.")
@@ -148,6 +155,7 @@ struct ClothingEditor: View {
                 }
             }
             .onAppear { availability = model.availability }
+            .task { if item != nil { await model.translateDraft() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { availability = model.availability }
             }

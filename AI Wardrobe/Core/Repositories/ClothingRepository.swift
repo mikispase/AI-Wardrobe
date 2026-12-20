@@ -9,6 +9,7 @@ struct ClothingDraft {
     var style: ClothingStyle = .other
     var seasons: Set<Season> = []
     var description = ""
+    var hasEnglishAnalysis: Bool?
 
     init(item: ClothingItem? = nil) {
         guard let item else { return }
@@ -19,6 +20,33 @@ struct ClothingDraft {
         style = item.style
         seasons = Set(item.seasons)
         description = item.itemDescription
+        hasEnglishAnalysis = item.hasEnglishAnalysis
+    }
+
+    var text: ClothingText {
+        get { ClothingText(name: name, primaryColor: primaryColor, secondaryColors: secondaryColors, description: description) }
+        set {
+            name = newValue.name
+            primaryColor = newValue.primaryColor
+            secondaryColors = newValue.secondaryColors
+            description = newValue.description
+        }
+    }
+}
+
+struct ClothingText: Equatable {
+    var name: String
+    var primaryColor: String
+    var secondaryColors: String
+    var description: String
+
+    var colors: [String] { [primaryColor, secondaryColors].filter { !$0.isEmpty } }
+
+    func translated(from source: String, to target: String) async throws -> Self {
+        let values = try await WardrobeChatTranslation.translate(
+            [name, primaryColor, secondaryColors, description], from: source, to: target
+        ) { _ in }
+        return Self(name: values[0], primaryColor: values[1], secondaryColors: values[2], description: values[3])
     }
 }
 
@@ -32,8 +60,8 @@ enum WardrobeError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingDetails: String(localized: "Add a photo, a name, and a primary color.")
-        case .itemRemoved: String(localized: "This item has been removed from your wardrobe.")
+        case .missingDetails: AppLanguage.current.resolve("Add a photo, a name, and a primary color.")
+        case .itemRemoved: AppLanguage.current.resolve("This item has been removed from your wardrobe.")
         }
     }
 }
@@ -92,6 +120,7 @@ struct SwiftDataClothingRepository: ClothingRepository {
             record.style = draft.style
             record.seasons = Season.allCases.filter(draft.seasons.contains)
             record.itemDescription = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            record.hasEnglishAnalysis = draft.hasEnglishAnalysis
             record.imagePath = originalPath
             record.cutoutPath = cutoutPath
             try context.save()

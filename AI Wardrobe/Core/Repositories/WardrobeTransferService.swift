@@ -24,7 +24,8 @@ struct WardrobeTransferService {
                 .init(
                     id: item.id, name: item.name, category: item.category, primaryColor: item.primaryColor,
                     secondaryColors: item.secondaryColors, style: item.style, seasons: item.seasons,
-                    description: item.itemDescription, favorite: item.isFavorite, createdAt: item.createdAt
+                    description: item.itemDescription, favorite: item.isFavorite, createdAt: item.createdAt,
+                    hasEnglishAnalysis: item.hasEnglishAnalysis
                 )
             },
             outfits: outfits.map { outfit in
@@ -116,6 +117,7 @@ struct WardrobeTransferService {
             item.style = record.style
             item.seasons = record.seasons
             item.itemDescription = record.description
+            item.hasEnglishAnalysis = record.hasEnglishAnalysis
             item.cutoutPath = photo.cutout?.lastPathComponent
             item.isFavorite = record.favorite
             item.createdAt = record.createdAt

@@ -301,10 +301,13 @@ struct OutfitCollage: View {
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
             ForEach(ordered) { item in
-                VStack(alignment: .leading, spacing: 4) {
-                    ClothingPhotoView(item: item, images: images)
-                        .aspectRatio(1.1, contentMode: .fit)
-                    Text(item.name).font(.caption).foregroundStyle(.secondary)
+                LocalizedClothingDetails(item: item) { details, translated in
+                    VStack(alignment: .leading, spacing: 4) {
+                        ClothingPhotoView(item: item, images: images)
+                            .aspectRatio(1.1, contentMode: .fit)
+                        Text(details.name).font(.caption).foregroundStyle(.secondary)
+                        if translated { ClothingTranslationAttribution() }
+                    }
                 }
             }
         }

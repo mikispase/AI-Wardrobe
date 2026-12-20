@@ -8,8 +8,26 @@
     "development": "en",
     "supported": [
       "Base",
+      "de",
+      "es",
+      "fr",
+      "it",
+      "mk",
+      "nl",
+      "ru",
+      "sq",
+      "sr",
     ],
   },
+  "packages": [
+    {
+      "kind": "remote",
+      "repository": "https://github.com/d-date/google-mlkit-swiftpm.git",
+      "version": {
+        "version": "9.0.4",
+      },
+    },
+  ],
   "files": [
     { "kind": "folder", "path": "AI Wardrobe", "target-membership": [ "AI Wardrobe" ] },
     { "kind": "folder", "path": "AI WardrobeTests", "target-membership": [ "AI WardrobeTests" ] },
@@ -42,6 +60,13 @@
         "frameworks",
         "resources",
       ],
+      "package-product-members": [
+        {
+          "package": "google-mlkit-swiftpm",
+          "product-name": "MLKitTranslate",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
@@ -63,6 +88,11 @@
           "@executable_path/Frameworks",
         ],
         "MARKETING_VERSION": "1.0",
+        "OTHER_LDFLAGS": [
+          "$(inherited)",
+          "-ObjC",
+          "-all_load",
+        ],
         "PRODUCT_BUNDLE_IDENTIFIER": "miki-spase.AI-Wardrobe",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
@@ -91,6 +121,7 @@
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
+        "DEVELOPMENT_TEAM": "83X4658Q6Z",
         "GENERATE_INFOPLIST_FILE": "YES",
         "IPHONEOS_DEPLOYMENT_TARGET": "27.0",
         "MARKETING_VERSION": "1.0",
@@ -121,6 +152,7 @@
       "build-settings": {
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
+        "DEVELOPMENT_TEAM": "83X4658Q6Z",
         "GENERATE_INFOPLIST_FILE": "YES",
         "IPHONEOS_DEPLOYMENT_TARGET": "27.0",
         "MARKETING_VERSION": "1.0",

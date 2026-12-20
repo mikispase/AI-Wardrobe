@@ -7,11 +7,11 @@ enum AIAvailability: Equatable {
 
     var message: String {
         switch self {
-        case .available: String(localized: "Apple Intelligence is ready.")
-        case .unsupported: String(localized: "This device does not support Apple Intelligence.")
-        case .disabled: String(localized: "Turn on Apple Intelligence in Settings to use AI features.")
-        case .downloading: String(localized: "Apple Intelligence is preparing its model. Try again later.")
-        case .unavailable: String(localized: "Apple Intelligence is currently unavailable.")
+        case .available: AppLanguage.current.resolve("Apple Intelligence is ready.")
+        case .unsupported: AppLanguage.current.resolve("This device does not support Apple Intelligence.")
+        case .disabled: AppLanguage.current.resolve("Turn on Apple Intelligence in Settings to use AI features.")
+        case .downloading: AppLanguage.current.resolve("Apple Intelligence is preparing its model. Try again later.")
+        case .unavailable: AppLanguage.current.resolve("Apple Intelligence is currently unavailable.")
         }
     }
 }
@@ -27,11 +27,11 @@ enum WardrobeAIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable(let status): status.message
-        case .invalidResponse: String(localized: "No outfit matched your wardrobe and preferences. Try generating again or changing your preferences.")
-        case .garmentNotRecognized: String(localized: "Apple Intelligence couldn’t identify a garment in this photo. You can choose another photo or enter the details yourself.")
-        case .generationFailed: String(localized: "Apple Intelligence could not finish this request. Try again.")
-        case .insufficientWardrobe: String(localized: "Your wardrobe needs more suitable pieces for these preferences. Try another season, occasion, or required item, or add clothes and shoes.")
-        case .contextExceeded: String(localized: "Apple Intelligence could not fit this outfit request. Try again with narrower preferences.")
+        case .invalidResponse: AppLanguage.current.resolve("No outfit matched your wardrobe and preferences. Try generating again or changing your preferences.")
+        case .garmentNotRecognized: AppLanguage.current.resolve("Apple Intelligence couldn’t identify a garment in this photo. You can choose another photo or enter the details yourself.")
+        case .generationFailed: AppLanguage.current.resolve("Apple Intelligence could not finish this request. Try again.")
+        case .insufficientWardrobe: AppLanguage.current.resolve("Your wardrobe needs more suitable pieces for these preferences. Try another season, occasion, or required item, or add clothes and shoes.")
+        case .contextExceeded: AppLanguage.current.resolve("Apple Intelligence could not fit this outfit request. Try again with narrower preferences.")
         }
     }
 }
@@ -47,8 +47,8 @@ private struct ClothingAnalysis {
     var containsGarment: Bool
     @Guide(description: "A short name based on the visible garment.")
     var name: String
-    @Guide(description: "The closest clothing category. Choose Other when uncertain.", .anyOf(ClothingCategory.allCases.map(\.rawValue)))
-    var category: String
+    @Guide(description: "Classify the visible garment by its shape and construction. Select the closest specific category. Use Other only when the garment does not fit a listed category or the photo lacks enough detail.")
+    var category: ClothingCategory
     @Guide(description: "Dominant visible color.")
     var primaryColor: String
     @Guide(description: "Additional visible colors, if any.", .maximumCount(4))
@@ -83,8 +83,11 @@ struct FoundationModelsService: ClothingAnalyzing {
         do {
             response = try await session.respond(generating: ClothingAnalysis.self) {
                 """
-                Analyze the main article in this photo. Use English.
-                Categories: \(ClothingCategory.allCases.map(\.rawValue).joined(separator: ", ")).
+                Analyze the main article in this photo. Write the name, colors, and description in English. Keep style and season values exactly as listed.
+                Classify by the garment's construction before considering its style. A collared button-up is Shirts.
+                A knit pullover or knit cardigan is Sweaters. A hooded sweatshirt is Hoodies. A hooded shell is Jackets.
+                Denim jeans are Jeans. Full-length chinos, leggings, and joggers are Trousers.
+                Sneakers, sandals, and boots are Shoes. Bags, belts, scarves, and hats are Accessories.
                 Styles: \(ClothingStyle.allCases.map(\.rawValue).joined(separator: ", ")).
                 Seasons: \(Season.allCases.map(\.rawValue).joined(separator: ", ")).
                 """
@@ -100,15 +103,16 @@ struct FoundationModelsService: ClothingAnalyzing {
         let color = response.primaryColor.trimmingCharacters(in: .whitespacesAndNewlines)
         guard response.containsGarment else { throw WardrobeAIError.garmentNotRecognized }
         var draft = ClothingDraft()
+        draft.category = response.category
         draft.name = name
-        draft.category = ClothingCategory(rawValue: response.category) ?? .other
         draft.primaryColor = color
         draft.secondaryColors = response.secondaryColors.joined(separator: ", ")
+        draft.description = response.description
+        draft.hasEnglishAnalysis = true
         draft.style = ClothingStyle(rawValue: response.style) ?? .other
         draft.seasons = Set(Season.allCases.filter { season in
             response.seasons.contains { season.rawValue.caseInsensitiveCompare($0) == .orderedSame }
         })
-        draft.description = response.description
         return draft
     }
 

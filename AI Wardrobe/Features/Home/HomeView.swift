@@ -31,7 +31,12 @@ struct HomeView: View {
             .padding()
             .frame(maxWidth: .infinity)
         }
+        .contentMargins(.bottom, 80, for: .scrollContent)
         .background(Color(uiColor: .systemGroupedBackground))
+        .overlay(alignment: .bottomTrailing) {
+            chatButton
+                .padding(16)
+        }
         .navigationTitle("AI Wardrobe")
         .toolbar {
             if !isGenerateButtonVisible {
@@ -40,6 +45,22 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    private var chatButton: some View {
+        Button {
+            openOutfitSheet(.chat)
+        } label: {
+            Image(systemName: "apple.intelligence")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .frame(width: 60, height: 60)
+                .background(Color(uiColor: .label), in: .circle)
+                .contentShape(.circle)
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Wardrobe Chat")
     }
 
     private var hero: some View {

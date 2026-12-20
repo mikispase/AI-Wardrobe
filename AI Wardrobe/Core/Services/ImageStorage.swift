@@ -30,7 +30,7 @@ struct LocalImageStorage: ImageStoring {
 
 enum PhotoProcessingError: LocalizedError {
     case unreadable
-    var errorDescription: String? { String(localized: "This photo could not be read.") }
+    var errorDescription: String? { AppLanguage.current.resolve("This photo could not be read.") }
 }
 
 enum PhotoEncoding {

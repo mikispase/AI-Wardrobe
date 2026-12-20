@@ -1,0 +1,169 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "AI Wardrobe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "AI Wardrobe"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "AI Wardrobe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "AI Wardrobe"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "NSCameraUsageDescription" : {
+      "comment" : "Privacy - Camera Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Nimm Fotos von Kleidungsstücken auf, um sie deiner Garderobe hinzuzufügen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Take photos of clothes to add to your wardrobe."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Haz fotos de tus prendas para añadirlas al armario."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Prenez des photos de vos vêtements pour les ajouter à votre garde-robe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Scatta foto dei tuoi capi per aggiungerli al guardaroba."
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Фотографирајте облека за да ја додадете во гардеробата."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Maak foto’s van kledingstukken om ze aan je garderobe toe te voegen."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Снимайте одежду, чтобы добавлять её в гардероб."
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Fotografoni veshjet për t’i shtuar në garderobën tuaj."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Фотографишите одећу да бисте је додали у гардеробу."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription" : {
+      "comment" : "Privacy - Location When In Use Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Verwende deinen Standort, wenn du das lokale Wetter für ein Outfit abfragst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Use your location when you request local weather for an outfit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Usa tu ubicación cuando solicitas el tiempo local para un conjunto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Utilisez votre position lorsque vous consultez la météo locale pour composer une tenue."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Usa la tua posizione quando richiedi il meteo locale per un abbinamento."
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Локацијата се користи кога барате локални временски услови за комбинација."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Gebruik je locatie wanneer je het plaatselijke weer voor een outfit opvraagt."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Геопозиция используется, когда Вы запрашиваете местную погоду для подбора комплекта."
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Përdorni vendndodhjen kur kërkoni motin lokal për një kombinim."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Приступ локацији се користи када затражите локалне временске услове за комбинацију."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.3"
+}

@@ -1,6 +1,8 @@
 import Foundation
+import FoundationModels
 import SwiftData
 
+@Generable
 enum ClothingCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     case tShirts = "T-shirts", shirts = "Shirts", sweaters = "Sweaters", hoodies = "Hoodies"
     case jackets = "Jackets", coats = "Coats", jeans = "Jeans", trousers = "Trousers"
@@ -34,6 +36,7 @@ final class ClothingItem {
     var style: ClothingStyle
     var seasons: [Season]
     var itemDescription: String
+    var hasEnglishAnalysis: Bool?
     var imagePath: String
     var cutoutPath: String?
     var isFavorite: Bool

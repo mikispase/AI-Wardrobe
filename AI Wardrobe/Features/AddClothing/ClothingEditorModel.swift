@@ -10,6 +10,10 @@ final class ClothingEditorModel {
     var isLoading = false
     var message: String?
     var isAnalyzing = false
+    private(set) var isSaving = false
+    private(set) var translatedText: ClothingText?
+    private var englishText: ClothingText?
+    private var translatedLanguage: String?
     var duplicatePhoto: ClothingItem?
     private let item: ClothingItem?
     private let repository: any ClothingRepository
@@ -39,7 +43,7 @@ final class ClothingEditorModel {
         photo?.cutout = cutout
     }
 
-    func analyze() async throws {
+    func analyze(categoryOnly: Bool = false) async throws {
         guard let photo else { return }
         let status = availability
         guard status == .available else { throw WardrobeAIError.unavailable(status) }
@@ -47,6 +51,11 @@ final class ClothingEditorModel {
         if let cutout = photo.cutout {
             do {
                 suggested = try await ai.analyzeClothing(image: cutout)
+                if suggested.category == .other,
+                   let original = try? await ai.analyzeClothing(image: photo.original),
+                   original.category != .other {
+                    suggested = original
+                }
             } catch WardrobeAIError.garmentNotRecognized {
                 try Task.checkCancellation()
                 suggested = try await ai.analyzeClothing(image: photo.original)
@@ -55,9 +64,47 @@ final class ClothingEditorModel {
             suggested = try await ai.analyzeClothing(image: photo.original)
         }
         try Task.checkCancellation()
-        if suggested.name.isEmpty { suggested.name = draft.name }
-        if suggested.primaryColor.isEmpty { suggested.primaryColor = draft.primaryColor }
+        if categoryOnly {
+            draft.category = suggested.category
+            return
+        }
+        if suggested.name.isEmpty {
+            suggested.name = suggested.hasEnglishAnalysis == true
+                ? AppLanguage.english.resolve(suggested.category.title)
+                : draft.name
+        }
+        if suggested.primaryColor.isEmpty, suggested.hasEnglishAnalysis != true {
+            suggested.primaryColor = draft.primaryColor
+        }
+        let language = AppLanguage.selected.rawValue
+        let original = suggested.text
+        let localized: ClothingText?
+        if suggested.hasEnglishAnalysis == true, language != "en" {
+            localized = try? await original.translated(from: "en", to: language)
+        } else {
+            localized = nil
+        }
+        try Task.checkCancellation()
+        // Publish the suggestion once, after its display text is ready.
+        if let localized {
+            suggested.text = localized
+        }
+        englishText = localized == nil ? nil : original
+        translatedText = localized
+        translatedLanguage = localized == nil ? nil : language
         draft = suggested
+    }
+
+    func translateDraft() async {
+        let language = AppLanguage.selected.rawValue
+        let original = draft.text
+        guard !isSaving, draft.hasEnglishAnalysis == true, translatedText == nil, language != "en",
+              let translated = try? await original.translated(from: "en", to: language),
+              !Task.isCancelled, !isSaving, draft.text == original, translatedText == nil else { return }
+        englishText = original
+        translatedText = translated
+        translatedLanguage = language
+        draft.text = translated
     }
 
     func importSelection(_ selection: PhotosPickerItem?) {
@@ -100,10 +147,10 @@ final class ClothingEditorModel {
             }
             do {
                 try await setPhoto(load(), alreadyNormalized: alreadyNormalized)
-                if item == nil, draft.name.isEmpty, availability == .available {
+                if item == nil, draft.name.isEmpty || draft.category == .other, availability == .available {
                     isLoading = false
                     isAnalyzing = true
-                    try await analyze()
+                    try await analyze(categoryOnly: !draft.name.isEmpty)
                 }
             } catch {
                 if !Task.isCancelled { message = error.localizedDescription }
@@ -126,29 +173,55 @@ final class ClothingEditorModel {
         importTask?.cancel()
         isAnalyzing = false
         isLoading = false
+        isSaving = false
     }
 
     func authorizeCamera() async -> Bool {
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-            message = String(localized: "A camera is unavailable on this device. Choose a photo instead.")
+            message = AppLanguage.current.resolve("A camera is unavailable on this device. Choose a photo instead.")
             return false
         }
         let authorized = await AVCaptureDevice.requestAccess(for: .video)
-        if !authorized { message = String(localized: "Allow camera access in Settings, or choose a photo.") }
+        if !authorized { message = AppLanguage.current.resolve("Allow camera access in Settings, or choose a photo.") }
         return authorized
     }
 
-    func save(allowDuplicate: Bool = false) -> Bool {
+    func startSave(allowDuplicate: Bool = false, onSaved: @escaping @MainActor () -> Void) {
+        guard !isSaving else { return }
+        isSaving = true
+        importTask = Task {
+            defer { if !Task.isCancelled { isSaving = false } }
+            if await save(allowDuplicate: allowDuplicate) { onSaved() }
+        }
+    }
+
+    private func save(allowDuplicate: Bool) async -> Bool {
         do {
             if !allowDuplicate, let photo,
                let match = try repository.matchingPhoto(photo.original, excluding: item?.id) {
                 duplicatePhoto = match
                 return false
             }
-            try repository.save(draft, photo: photo, editing: item)
+            var savedDraft = draft
+            if let englishText, let translatedText, let translatedLanguage {
+                var text = englishText
+                let fields: [WritableKeyPath<ClothingText, String>] = [
+                    \.name, \.primaryColor, \.secondaryColors, \.description
+                ]
+                let changed = fields.filter { draft.text[keyPath: $0] != translatedText[keyPath: $0] }
+                if !changed.isEmpty {
+                    let edits = try await WardrobeChatTranslation.translate(
+                        changed.map { draft.text[keyPath: $0] }, from: translatedLanguage, to: "en"
+                    ) { _ in }
+                    for (field, value) in zip(changed, edits) { text[keyPath: field] = value }
+                }
+                savedDraft.text = text
+            }
+            try Task.checkCancellation()
+            try repository.save(savedDraft, photo: photo, editing: item)
             return true
         } catch {
-            message = error.localizedDescription
+            if !Task.isCancelled { message = error.localizedDescription }
             return false
         }
     }

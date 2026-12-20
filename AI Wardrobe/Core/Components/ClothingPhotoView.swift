@@ -3,10 +3,13 @@ import SwiftUI
 struct ClothingPhotoView: View {
     let item: ClothingItem
     let images: any ImageStoring
+    var showsOriginalWhenCutoutMissing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = ClothingPhotoModel()
 
-    private var path: String? { item.cutoutPath }
+    private var path: String? {
+        item.cutoutPath ?? (showsOriginalWhenCutoutMissing ? item.imagePath : nil)
+    }
 
     var body: some View {
         GeometryReader { geometry in

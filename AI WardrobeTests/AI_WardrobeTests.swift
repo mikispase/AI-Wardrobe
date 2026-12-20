@@ -491,6 +491,142 @@ struct WardrobeRepositoryTests {
 
 @MainActor
 struct OutfitGenerationTests {
+    @Test func chatOutfitsKeepEveryRequiredPieceAndExcludeUnwantedShoes() throws {
+        let shirt = candidate(.shirts)
+        let jeans = candidate(.jeans)
+        let sneakers = candidate(.shoes)
+        let loafers = candidate(.shoes)
+        let jacket = candidate(.jackets)
+        let wardrobe = [shirt, jeans, sneakers, loafers, jacket]
+        var preferences = OutfitPreferences(weather: .cold)
+        preferences.additionalRequiredIDs = [jeans.id, jacket.id]
+        preferences.excludedIDs = [sneakers.id]
+        preferences.rankValidatedOptions = true
+
+        let shortlist = OutfitRules.shortlist(wardrobe, for: preferences, limit: 8)
+        let outfit = try #require(OutfitRules.localSuggestions(from: shortlist, preferences: preferences).first)
+        #expect(Set(outfit.clothingIDs) == [shirt.id, jeans.id, loafers.id, jacket.id])
+        #expect(!OutfitRules.valid([shirt, jeans, sneakers, jacket], for: preferences))
+    }
+
+    @Test func informalMacedonianIsRecognizedAndNormalized() throws {
+        let message = "sto nosev vcera"
+        #expect(WardrobeChatTranslation.supports("mk"))
+        #expect(WardrobeChatTranslation.language(for: message, previous: nil, appLanguage: .english) == "mk")
+        #expect(WardrobeChatTranslation.language(for: "Какво ќе биде времето утре?", previous: "en") == "mk")
+        #expect(WardrobeChatTranslation.macedonianCyrillic(message) == "што носев вчера")
+        #expect(WardrobeChatTranslation.macedonianCyrillic("za disko utre") == "за диско утре")
+    }
+
+    @Test func briefChatMessagesUseConversationOrAppLanguage() {
+        #expect(WardrobeChatTranslation.language(for: "12", previous: "mk", appLanguage: .english) == "mk")
+        #expect(WardrobeChatTranslation.language(for: "12", previous: nil, appLanguage: .macedonian) == "mk")
+    }
+
+    @Test func wardrobeSearchMatchesLegacyColorsAndPrimaryOnly() {
+        let jacket = ClothingItem(name: "Jacket", category: .jackets, primaryColor: "сива", imagePath: "jacket.jpg")
+        jacket.secondaryColors = ["црна", "Black"]
+        jacket.isFavorite = true
+        var search = WardrobeSearchQuery()
+        search.category = .jackets
+        search.color = "black"
+        search.favoritesOnly = true
+        #expect(!search.matches(jacket))
+        search.color = "grey"
+        #expect(search.matches(jacket))
+        search.category = .shoes
+        #expect(!search.matches(jacket))
+    }
+
+    @Test func wardrobeSearchFindsStandaloneColorPhrases() throws {
+        let shirt = ClothingItem(name: "Shirt", category: .shirts, primaryColor: "White", imagePath: "shirt.jpg")
+        shirt.secondaryColors = ["Црна боја"]
+        for phrase in ["bela boja", "бела боја", "white color", "show me white", "Покажи ми бела боја"] {
+            let query = try #require(WardrobeSearchQuery.standaloneSearch(phrase))
+            #expect(query.color == "white")
+            #expect(query.matches(shirt))
+        }
+        let count = try #require(WardrobeSearchQuery.standaloneSearch("kolku crni parcinja imam?"))
+        #expect(count.countOnly)
+        #expect(!count.matches(shirt))
+        #expect(WardrobeSearchQuery.standaloneSearch("white shoes") == nil)
+        for phrase in [
+            "vkupno kolku obleka  imam", "kupno kolku obleki imam", "vkupno kolk obleka iam",
+            "Вкупно колку облека имам?", "Колку парчиња облека имам вкупно?"
+        ] {
+            let query = try #require(WardrobeSearchQuery.standaloneSearch(phrase))
+            #expect(query.source == .clothing)
+            #expect(query.countOnly)
+            #expect(query.color == nil)
+        }
+    }
+
+    @Test func wardrobeSearchUsesCalendarPeriodsAndRejectsAmbiguousDates() throws {
+        let calendar = WardrobeChatDates.calendar(in: .gmt)
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 20)))
+        #expect(try WardrobeSearchDates.range(start: "last week", end: nil, now: now, calendar: calendar)
+                == 20261207...20261213)
+        #expect(try WardrobeSearchDates.range(start: "last month", end: nil, now: now, calendar: calendar)
+                == 20261101...20261130)
+        #expect(throws: WardrobeSearchError.self) {
+            try WardrobeSearchDates.range(start: "12/3", end: nil, now: now, calendar: calendar)
+        }
+    }
+
+    @Test func wardrobeSearchCountsDistinctWearDays() {
+        let id = UUID()
+        let entries = [20261212, 20261212, 20261213].map { day in
+            OutfitWear(
+                outfitID: UUID(), name: "Outfit", clothingIDs: [id], clothingNames: ["Jacket"],
+                dayKey: day, recordedAt: .now
+            )
+        }
+        #expect(WardrobeSearchQuery.wearDays(entries)[id] == [20261212, 20261213])
+        let prompt = "kolku parcinja crna objeka imam"
+        #expect(WardrobeChatTranslation.language(for: prompt, previous: "en") == "mk")
+        #expect(WardrobeChatTranslation.macedonianCyrillic(prompt) == "колку парчиња црна облека имам")
+    }
+
+    @Test func wardrobeSearchFollowUpPreservesFiltersAndResolvesDate() throws {
+        var first = WardrobeSearchIntent(refine: false, countOnly: true, color: "black", start: "12/3")
+        let calendar = WardrobeChatDates.calendar(in: .gmt)
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 20)))
+        let pending = try WardrobeSearchQuery(first, previous: nil, now: now, calendar: calendar)
+        #expect(pending.waitingForDate == .record)
+        first = WardrobeSearchIntent(refine: true, countOnly: false, category: "Jackets", start: "yesterday")
+        let resolved = try WardrobeSearchQuery(first, previous: pending, now: now, calendar: calendar)
+        #expect(resolved.waitingForDate == nil)
+        #expect(resolved.color == "black")
+        #expect(resolved.category == .jackets)
+        #expect(resolved.days == 20261219...20261219)
+        #expect(!resolved.countOnly)
+    }
+
+    @Test func wardrobeSearchRoutesCommonCountsAndCalendarPrompts() throws {
+        let calendar = WardrobeChatDates.calendar(in: .gmt)
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 20)))
+        let black = try #require(WardrobeSearchQuery.quickSearch(
+            "How many black clothing items do I have?", previous: nil, now: now, calendar: calendar
+        ))
+        #expect(black.color == "black")
+        #expect(black.countOnly)
+        let total = try #require(WardrobeSearchQuery.quickSearch(
+            "How many clothing items do I have?", previous: black, now: now, calendar: calendar
+        ))
+        #expect(total.color == nil)
+        let jackets = try #require(WardrobeSearchQuery.quickSearch(
+            "Show me only jackets", previous: black, now: now, calendar: calendar
+        ))
+        #expect(jackets.category == .jackets)
+        #expect(jackets.color == "black")
+        #expect(!jackets.countOnly)
+        let plans = try #require(WardrobeSearchQuery.quickSearch(
+            "What do I have planned for tomorrow?", previous: total, now: now, calendar: calendar
+        ))
+        #expect(plans.source == .plans)
+        #expect(plans.days == 20261221...20261221)
+    }
+
     @Test func weatherTemperatureBuckets() {
         let cases: [(Double, Weather)] = [
             (-5, .cold), (7.9, .cold), (8, .mild), (16.9, .mild),
@@ -537,6 +673,27 @@ struct OutfitGenerationTests {
         #expect(OutfitRules.valid(pieces, for: preferences))
         preferences.weather = .hot
         #expect(!OutfitRules.valid(pieces, for: preferences))
+    }
+
+    @Test func seasonTagsPrioritizeMatchesWithoutBlockingCompleteOutfits() throws {
+        let springShirt = garment(.shirts)
+        springShirt.seasons = [.spring]
+        let autumnShirt = garment(.shirts)
+        autumnShirt.seasons = [.autumn]
+        let trousers = candidate(.trousers)
+        let shoes = candidate(.shoes)
+        let preferences = OutfitPreferences(weather: .mild, season: .spring)
+
+        let ranked = OutfitRules.shortlist(
+            [WardrobeCandidate(autumnShirt), trousers, shoes, WardrobeCandidate(springShirt)],
+            for: preferences, limit: 4
+        )
+        #expect(ranked.first?.id == springShirt.id)
+
+        let limitedWardrobe = [WardrobeCandidate(autumnShirt), trousers, shoes]
+        let shortlist = OutfitRules.shortlist(limitedWardrobe, for: preferences, limit: 4)
+        let outfit = try #require(OutfitRules.localSuggestions(from: shortlist, preferences: preferences).first)
+        #expect(Set(outfit.clothingIDs) == [autumnShirt.id, trousers.id, shoes.id])
     }
 
     @Test func shortlistPreservesRequiredPieceAndRareSlots() {
@@ -660,6 +817,26 @@ struct OutfitGenerationTests {
 
         #expect(model.results.map { Set($0.clothingIDs) } == [Set([dress.id, shoes.id, accessory.id])])
         #expect(model.message != nil)
+    }
+
+    @Test func generationVariesShoesEvenWhenAIRepeatsOnePair() async {
+        let dresses = (0..<3).map { _ in garment(.dresses) }
+        let shoes = (0..<3).map { _ in garment(.shoes) }
+        let ai = OutfitAIMock()
+        ai.reply = { _, _ in dresses.map { raw([$0.id.uuidString, shoes[0].id.uuidString]) } }
+        let model = OutfitGeneratorModel(clothing: ClothingMock(items: dresses + shoes), ai: ai)
+
+        await model.generate().value
+
+        let shoeIDs = Set(shoes.map(\.id))
+        #expect(model.results.count == 3)
+        #expect(Set(model.results.flatMap(\.clothingIDs)).intersection(shoeIDs) == shoeIDs)
+
+        model.preferences.requiredID = shoes[0].id
+        await model.generate().value
+
+        #expect(model.results.count == 3)
+        #expect(Set(model.results.flatMap(\.clothingIDs)).intersection(shoeIDs) == [shoes[0].id])
     }
 
     @Test func localOutfitsReturnThreeDistinctMatchesWithRequiredPiece() {

@@ -56,6 +56,14 @@ struct OutfitPreferences {
     var preferredColor = ""
     var requiredID: UUID?
     var avoidRecentlyWorn = true
+    var additionalRequiredIDs: Set<UUID> = []
+    var excludedIDs: Set<UUID> = []
+    var preferDressier = false
+    var rankValidatedOptions = false
+
+    var requiredIDs: Set<UUID> {
+        requiredID.map { additionalRequiredIDs.union([$0]) } ?? additionalRequiredIDs
+    }
 }
 
 struct WardrobeCandidate: Identifiable {
@@ -95,8 +103,7 @@ struct RawOutfitSuggestion {
 
 enum OutfitRules {
     static func eligible(_ item: WardrobeCandidate, for preferences: OutfitPreferences) -> Bool {
-        guard let slot = item.category.outfitSlot,
-              item.seasons.isEmpty || item.seasons.contains(preferences.season) else { return false }
+        guard !preferences.excludedIDs.contains(item.id), let slot = item.category.outfitSlot else { return false }
         if preferences.weather == .hot && isWarmLayer(item) { return false }
         if preferences.occasion == .work && item.style == .sport { return false }
         let main = slot == .top || slot == .bottom || slot == .dress
@@ -118,7 +125,7 @@ enum OutfitRules {
         guard slots.count == items.count,
               Set(items.map(\.id)).count == items.count, complete(slots),
               items.allSatisfy({ eligible($0, for: preferences) }) else { return false }
-        if let required = preferences.requiredID, !items.contains(where: { $0.id == required }) { return false }
+        guard preferences.requiredIDs.isSubset(of: Set(items.map(\.id))) else { return false }
         if preferences.weather == .cold && !items.contains(where: { isWarmLayer($0) }) { return false }
         if preferences.occasion == .sport && !items.contains(where: { isSportMain($0) }) { return false }
         return true
@@ -186,16 +193,20 @@ enum OutfitRules {
         recentlyWorn: [Set<UUID>] = []
     ) -> [OutfitSuggestion] {
         let recent = Set(recentlyWorn)
-        let groups = Dictionary(grouping: candidates) { $0.category.outfitSlot }
+        let groups = Dictionary(grouping: candidates.filter { eligible($0, for: preferences) }) {
+            $0.category.outfitSlot
+        }
         guard let first = feasibleOutfit(groups, for: preferences) else { return [] }
 
         var matches = [first]
         let firstIDs = Set(first.map(\.id))
         var seen: Set<Set<UUID>> = [firstIDs]
         var newCount = recent.contains(firstIDs) ? 0 : 1
-        var remainingExclusions = first.filter { $0.id != preferences.requiredID }.map { Set([$0.id]) }
+        let required = preferences.requiredIDs
+        var remainingExclusions = first.filter { !required.contains($0.id) }.map { Set([$0.id]) }
         var checkedExclusions = Set<Set<UUID>>()
-        while newCount < 3, checkedExclusions.count < 96, let excluded = remainingExclusions.first {
+        let targetCount = preferences.rankValidatedOptions ? 12 : 3
+        while newCount < targetCount, checkedExclusions.count < 96, let excluded = remainingExclusions.first {
             remainingExclusions.removeFirst()
             let remaining = groups.mapValues { group in group.filter { !excluded.contains($0.id) } }
             guard checkedExclusions.insert(excluded).inserted,
@@ -205,46 +216,105 @@ enum OutfitRules {
                 matches.append(pieces)
                 if !recent.contains(ids) { newCount += 1 }
             }
-            remainingExclusions.append(contentsOf: pieces.filter { $0.id != preferences.requiredID }
+            remainingExclusions.append(contentsOf: pieces.filter { !required.contains($0.id) }
                 .map { excluded.union([$0.id]) })
         }
 
         // A small wardrobe may only vary by an optional layer or accessory.
-        for pieces in matches where newCount < 3 {
+        for pieces in matches where newCount < targetCount {
             for item in candidates where item.category.outfitSlot == .outerwear || item.category.outfitSlot == .accessory {
                 let variant = pieces + [item]
                 let ids = Set(variant.map(\.id))
                 guard valid(variant, for: preferences), seen.insert(ids).inserted else { continue }
                 matches.append(variant)
                 if !recent.contains(ids) { newCount += 1 }
-                if newCount == 3 { break }
+                if newCount == targetCount { break }
             }
+        }
+
+        // The search can find several outfits with the same shoes before trying another pair.
+        for shoes in groups[.shoes] ?? [] {
+            var alternateGroups = groups
+            alternateGroups[.shoes] = [shoes]
+            guard let pieces = feasibleOutfit(alternateGroups, for: preferences),
+                  seen.insert(Set(pieces.map(\.id))).inserted else { continue }
+            matches.append(pieces)
         }
 
         let newMatches = matches.filter { !recent.contains(Set($0.map(\.id))) }
         let previousMatches = matches.filter { recent.contains(Set($0.map(\.id))) }
-        let selected = (newMatches + previousMatches).prefix(3)
-        let explanation = String(localized: "Selected from your wardrobe for your chosen occasion, weather, and season.")
+        let ranked = newMatches + previousMatches
+        let selected = (preferences.rankValidatedOptions
+            ? diverseMatches(ranked, recent: recent, preferences: preferences)
+            : preferDifferentShoes(newMatches, shoeID: shoeID) + previousMatches).prefix(3)
+        let explanation = AppLanguage.current.resolve("Selected from your wardrobe for your chosen occasion, weather, and season.")
         return selected.enumerated().map { index, pieces in
             OutfitSuggestion(
                 name: selected.count == 1
-                    ? String(localized: "Wardrobe Match")
-                    : String(localized: "Wardrobe Match \(index + 1)"),
+                    ? AppLanguage.current.resolve("Wardrobe Match")
+                    : AppLanguage.current.resolve("Wardrobe Match \(index + 1)"),
                 clothingIDs: pieces.map(\.id),
                 explanation: explanation
             )
         }
     }
 
+    private static func shoeID(in pieces: [WardrobeCandidate]) -> UUID? {
+        pieces.first { $0.category.outfitSlot == .shoes }?.id
+    }
+
+    static func preferDifferentShoes<Match>(_ matches: [Match], shoeID: (Match) -> UUID?) -> [Match] {
+        var usedShoes = Set<UUID>()
+        var varied: [Match] = []
+        var repeated: [Match] = []
+        for match in matches {
+            if let id = shoeID(match), usedShoes.insert(id).inserted {
+                varied.append(match)
+            } else {
+                repeated.append(match)
+            }
+        }
+        return varied + repeated
+    }
+
+    private static func diverseMatches(
+        _ matches: [[WardrobeCandidate]], recent: Set<Set<UUID>>, preferences: OutfitPreferences
+    ) -> [[WardrobeCandidate]] {
+        var remaining = matches
+        var selected: [[WardrobeCandidate]] = []
+        var usedMain: Set<UUID> = []
+        var usedShoes: Set<UUID> = []
+        func score(_ pieces: [WardrobeCandidate]) -> (freshness: Int, footwear: Int, coordination: Int) {
+            let main = pieces.filter { [.top, .bottom, .dress].contains($0.category.outfitSlot) }
+            let colors = Set(main.map { $0.primaryColor.lowercased() }.filter {
+                !$0.isEmpty && !["black", "white", "gray", "grey", "beige", "navy"].contains($0)
+            })
+            let novelty = main.filter { !usedMain.contains($0.id) }.count
+            let footwear = shoeID(in: pieces).map { usedShoes.contains($0) ? 0 : 1 } ?? 0
+            let coordination = pieces.reduce(0) { $0 + rank($1, for: preferences) }
+                - max(0, colors.count - 1) * 3 + novelty * 8
+            return (recent.contains(Set(pieces.map(\.id))) ? 0 : 1, footwear, coordination)
+        }
+        while selected.count < 3, let index = remaining.indices.max(by: { score(remaining[$0]) < score(remaining[$1]) }) {
+            let pieces = remaining.remove(at: index)
+            selected.append(pieces)
+            if let id = shoeID(in: pieces) { usedShoes.insert(id) }
+            usedMain.formUnion(pieces.filter { [.top, .bottom, .dress].contains($0.category.outfitSlot) }.map(\.id))
+        }
+        return selected
+    }
+
     private static func feasibleOutfit(
         _ groups: [OutfitSlot?: [WardrobeCandidate]], for preferences: OutfitPreferences
     ) -> [WardrobeCandidate]? {
-        let pinned = groups.values.lazy.flatMap { $0 }.first { $0.id == preferences.requiredID }
-        if preferences.requiredID != nil && pinned == nil { return nil }
+        let required = preferences.requiredIDs
+        let pinned = groups.values.flatMap { $0 }.filter { required.contains($0.id) }
+        let pinnedSlots = pinned.compactMap { $0.category.outfitSlot }
+        guard pinned.count == required.count, Set(pinnedSlots).count == pinned.count else { return nil }
 
         // Try a dress or separates, reserving a slot for each hard requirement.
         for base in [[OutfitSlot.top, .bottom, .shoes], [.dress, .shoes]] {
-            if let slot = pinned?.category.outfitSlot, !base.contains(slot) && slot != .outerwear && slot != .accessory {
+            if pinnedSlots.contains(where: { !base.contains($0) && $0 != .outerwear && $0 != .accessory }) {
                 continue
             }
             let mainSlots = base.filter { $0 != .shoes }
@@ -253,11 +323,11 @@ enum OutfitRules {
             for warmSlot in warmSlots where warmSlot != .top || base.contains(.top) {
                 for sportSlot in sportSlots {
                     var slots = base
-                    if warmSlot == .outerwear || pinned?.category.outfitSlot == .outerwear { slots.append(.outerwear) }
-                    if pinned?.category.outfitSlot == .accessory { slots.append(.accessory) }
+                    if warmSlot == .outerwear || pinnedSlots.contains(.outerwear) { slots.append(.outerwear) }
+                    if pinnedSlots.contains(.accessory) { slots.append(.accessory) }
                     let pieces = slots.compactMap { slot in
                         groups[slot]?.first { item in
-                            (pinned?.category.outfitSlot != slot || pinned?.id == item.id) &&
+                            (!pinnedSlots.contains(slot) || required.contains(item.id)) &&
                             (warmSlot != slot || isWarmLayer(item)) &&
                             (sportSlot != slot || isSportMain(item))
                         }
@@ -288,6 +358,9 @@ enum OutfitRules {
         case .sport: [.sport]
         }
         let weatherMatch = preferences.weather == .cold ? isWarmLayer(item) : !isWarmLayer(item)
-        return (weatherMatch ? 4 : 0) + (styles.contains(item.style) ? 2 : 0) + (colorMatch ? 1 : 0)
+        let dressier = preferences.preferDressier && [.formal, .smartCasual].contains(item.style)
+        let seasonMatch = item.seasons.contains(preferences.season)
+        return (weatherMatch ? 4 : 0) + (styles.contains(item.style) ? 2 : 0)
+            + (colorMatch ? 3 : 0) + (dressier ? 5 : 0) + (seasonMatch ? 3 : 0)
     }
 }

@@ -6,6 +6,10 @@ protocol OutfitWearReading {
 }
 
 protocol OutfitRepository: OutfitWearReading {
+    func wearEntries(on date: Date, timeZone: TimeZone) throws -> [OutfitWear]
+    func wearEntries(in days: ClosedRange<Int>?) throws -> [OutfitWear]
+    func savedOutfits() throws -> [Outfit]
+    func plannedOutfits(in days: ClosedRange<Int>?) throws -> [OutfitPlan]
     func save(
         _ suggestion: OutfitSuggestion, preferences: OutfitPreferences, favorite: Bool,
         wornOn: Date?, timeZone: TimeZone
@@ -35,6 +39,40 @@ extension OutfitRepository {
 struct SwiftDataOutfitRepository: OutfitRepository {
     let context: ModelContext
     let clothing: any ClothingRepository
+
+    func wearEntries(on date: Date, timeZone: TimeZone) throws -> [OutfitWear] {
+        let day = OutfitWear.dayKey(for: date, timeZone: timeZone)
+        return try wearEntries(in: day...day)
+    }
+
+    func wearEntries(in days: ClosedRange<Int>?) throws -> [OutfitWear] {
+        var request = FetchDescriptor<OutfitWear>(
+            sortBy: [SortDescriptor(\.dayKey, order: .reverse),
+                     SortDescriptor(\.recordedAt, order: .reverse), SortDescriptor(\.key)]
+        )
+        if let days {
+            let first = days.lowerBound
+            let last = days.upperBound
+            request.predicate = #Predicate { $0.dayKey >= first && $0.dayKey <= last }
+        }
+        return try context.fetch(request)
+    }
+
+    func savedOutfits() throws -> [Outfit] {
+        try context.fetch(FetchDescriptor<Outfit>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))
+    }
+
+    func plannedOutfits(in days: ClosedRange<Int>?) throws -> [OutfitPlan] {
+        var request = FetchDescriptor<OutfitPlan>(
+            sortBy: [SortDescriptor(\.dayKey), SortDescriptor(\.key)]
+        )
+        if let days {
+            let first = days.lowerBound
+            let last = days.upperBound
+            request.predicate = #Predicate { $0.dayKey >= first && $0.dayKey <= last }
+        }
+        return try context.fetch(request)
+    }
 
     func save(
         _ suggestion: OutfitSuggestion, preferences: OutfitPreferences, favorite: Bool,
@@ -107,7 +145,7 @@ struct SwiftDataOutfitRepository: OutfitRepository {
             throw WearEntryError.alreadyLogged
         }
         context.insert(OutfitWear(
-            outfitID: UUID(), name: String(localized: "Wardrobe Outfit"), items: pieces, date: date, timeZone: timeZone
+            outfitID: UUID(), name: AppLanguage.current.resolve("Wardrobe Outfit"), items: pieces, date: date, timeZone: timeZone
         ))
         try commit()
     }
@@ -233,7 +271,7 @@ struct SwiftDataOutfitRepository: OutfitRepository {
     private func insertWear(for plan: OutfitPlan, recordedAt: Date) throws {
         if let ids = plan.clothingIDs, let names = plan.clothingNames {
             context.insert(OutfitWear(
-                outfitID: plan.outfitID, name: String(localized: "Wardrobe Outfit"), clothingIDs: ids,
+                outfitID: plan.outfitID, name: AppLanguage.current.resolve("Wardrobe Outfit"), clothingIDs: ids,
                 clothingNames: names, dayKey: plan.dayKey, recordedAt: recordedAt
             ))
         } else {
@@ -320,9 +358,9 @@ enum ManualOutfitError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .outfitRemoved: String(localized: "This outfit has been removed.")
-        case .missingName: String(localized: "Enter a name for this outfit.")
-        case .incompleteOutfit: String(localized: "Choose shoes and either a dress or a top and bottom.")
+        case .outfitRemoved: AppLanguage.current.resolve("This outfit has been removed.")
+        case .missingName: AppLanguage.current.resolve("Enter a name for this outfit.")
+        case .incompleteOutfit: AppLanguage.current.resolve("Choose shoes and either a dress or a top and bottom.")
         }
     }
 }
@@ -332,9 +370,9 @@ enum WearEntryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noClothing: String(localized: "Select at least one clothing photo.")
-        case .removed: String(localized: "This calendar entry has been removed.")
-        case .alreadyLogged: String(localized: "This outfit is already logged on that date.")
+        case .noClothing: AppLanguage.current.resolve("Select at least one clothing photo.")
+        case .removed: AppLanguage.current.resolve("This calendar entry has been removed.")
+        case .alreadyLogged: AppLanguage.current.resolve("This outfit is already logged on that date.")
         }
     }
 }
@@ -344,10 +382,10 @@ enum OutfitPlanError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .pastDate: String(localized: "Choose today or a future date to plan an outfit.")
-        case .removed: String(localized: "This plan has been removed.")
-        case .alreadyPlanned: String(localized: "This outfit is already planned for that date.")
-        case .tooEarly: String(localized: "You can mark this outfit as worn on its planned day or later.")
+        case .pastDate: AppLanguage.current.resolve("Choose today or a future date to plan an outfit.")
+        case .removed: AppLanguage.current.resolve("This plan has been removed.")
+        case .alreadyPlanned: AppLanguage.current.resolve("This outfit is already planned for that date.")
+        case .tooEarly: AppLanguage.current.resolve("You can mark this outfit as worn on its planned day or later.")
         }
     }
 }

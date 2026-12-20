@@ -18,3 +18,12 @@ Let users move their wardrobe to another iPhone with a single export file.
 - Users can transfer the file through AirDrop or Files and select it with **Import Wardrobe** on the new iPhone.
 - The app previews the archive before importing records into SwiftData, copying photos into local storage, and reconnecting saved outfits to their clothing. Repeated imports keep existing records.
 - Verify that names, categories, photos, cutouts, favorites, and outfit contents survive a transfer to a second installation.
+## Wardrobe Chat translation
+
+Open `AI Wardrobe.xcodeproj`. Xcode resolves the community ML Kit Swift package
+and links its `MLKitTranslate` product. Update the bundled translation resources
+from the same package release when changing the package version.
+
+Wardrobe Chat uses Google Translate through ML Kit for on-device translation.
+The first request for a language may need a model download over Wi-Fi.
+[Google ML Kit Translation](https://developers.google.com/ml-kit/language/translation)

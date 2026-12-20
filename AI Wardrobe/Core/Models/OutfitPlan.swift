@@ -30,7 +30,7 @@ final class OutfitPlan {
             let items = wardrobe.filter { selected.contains($0.id) }
             let available = Set(items.map(\.id))
             let missing = zip(ids, names).filter { !available.contains($0.0) }.map { $0.1 }
-            return (String(localized: "Wardrobe Outfit"), items, missing)
+            return (AppLanguage.current.resolve("Wardrobe Outfit"), items, missing)
         }
         guard let outfit = outfits.first(where: { $0.id == outfitID }) else { return nil }
         return (outfit.name, outfit.clothingItems, [])

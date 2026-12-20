@@ -130,11 +130,14 @@ struct ClothingCard: View {
     let images: any ImageStoring
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ClothingPhotoView(item: item, images: images).aspectRatio(0.9, contentMode: .fit)
-            Text(item.name).font(.headline)
-            Text("\(String(localized: item.category.title)) · \(item.primaryColor)")
-                .font(.subheadline).foregroundStyle(.secondary)
+        LocalizedClothingDetails(item: item) { details, translated in
+            VStack(alignment: .leading, spacing: 4) {
+                ClothingPhotoView(item: item, images: images).aspectRatio(0.9, contentMode: .fit)
+                Text(details.name).font(.headline)
+                Text("\(Text(item.category.title)) · \(details.primaryColor)")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if translated { ClothingTranslationAttribution() }
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -159,21 +162,25 @@ struct ClothingDetail: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ClothingPhotoView(item: item, images: images).frame(height: 330)
-                LabeledContent("Category", value: String(localized: item.category.title))
-                LabeledContent("Color", value: ([item.primaryColor] + item.secondaryColors).joined(separator: ", "))
-                LabeledContent("Style", value: String(localized: item.style.title))
-                if !item.seasons.isEmpty {
-                    LabeledContent("Seasons", value: item.seasons.map { String(localized: $0.title) }.joined(separator: ", "))
+        LocalizedClothingDetails(item: item) { details, translated in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ClothingPhotoView(item: item, images: images).frame(height: 330)
+                    LabeledContent("Category") { Text(item.category.title) }
+                    LabeledContent("Color", value: details.colors.joined(separator: ", "))
+                    LabeledContent("Style") { Text(item.style.title) }
+                    if !item.seasons.isEmpty {
+                        LabeledContent("Seasons", value: item.seasons.map { AppLanguage.current.resolve($0.title) }
+                            .formatted(.list(type: .and).locale(AppLanguage.current.locale)))
+                    }
+                    if !details.description.isEmpty { Text(details.description) }
+                    if translated { ClothingTranslationAttribution() }
+                    Button("Delete Clothing", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
-                if !item.itemDescription.isEmpty { Text(item.itemDescription) }
-                Button("Delete Clothing", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                .padding()
             }
-            .padding()
+            .navigationTitle(details.name)
         }
-        .navigationTitle(item.name)
         .toolbar {
             Button(item.isFavorite ? "Remove from Favorites" : "Favorite", systemImage: item.isFavorite ? "heart.fill" : "heart") {
                 model.toggleFavorite()
@@ -193,5 +200,49 @@ struct ClothingDetail: View {
         )) {
             Button("OK") { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
+    }
+}
+
+struct LocalizedClothingDetails<Content: View>: View {
+    let item: ClothingItem
+    @ViewBuilder let content: (ClothingText, Bool) -> Content
+    @Environment(\.locale) private var locale
+    @State private var translation: Translation?
+
+    private struct Request: Equatable {
+        let text: ClothingText
+        let language: String
+    }
+
+    private struct Translation {
+        let request: Request
+        let text: ClothingText
+    }
+
+    var body: some View {
+        let text = ClothingDraft(item: item).text
+        let language = locale.language.languageCode?.identifier ?? "en"
+        let request = Request(text: text, language: item.hasEnglishAnalysis == true ? language : "en")
+        let translated = translation.flatMap { $0.request == request ? $0.text : nil }
+        content(translated ?? text, translated != nil)
+            .task(id: request) {
+                guard request.language != "en", translation?.request != request,
+                      let translated = try? await text.translated(from: "en", to: request.language),
+                      !Task.isCancelled else { return }
+                translation = Translation(request: request, text: translated)
+            }
+    }
+}
+
+struct ClothingTranslationAttribution: View {
+    var body: some View {
+        EmptyView()
+//        Image(.googleTranslateAttribution)
+//            .resizable()
+//            .scaledToFit()
+//            .frame(maxWidth: 130)
+//            .padding(4)
+//            .background(.white, in: .rect(cornerRadius: 4))
+//            .accessibilityLabel("Powered by Google Translate")
     }
 }

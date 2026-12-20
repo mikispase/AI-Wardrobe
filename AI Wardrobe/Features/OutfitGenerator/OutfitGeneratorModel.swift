@@ -71,7 +71,7 @@ final class OutfitGeneratorModel {
             if accepted.isEmpty {
                 results = OutfitRules.localSuggestions(from: current, preferences: request, recentlyWorn: recent)
                 guard !results.isEmpty else { throw WardrobeAIError.insufficientWardrobe }
-                message = String(localized: "Apple Intelligence couldn’t complete a match. These ideas come from your wardrobe.")
+                message = AppLanguage.current.resolve("Apple Intelligence couldn’t complete a match. These ideas come from your wardrobe.")
             } else {
                 results = prioritize(accepted, from: current, preferences: request, recentlyWorn: recent)
             }
@@ -86,15 +86,21 @@ final class OutfitGeneratorModel {
     ) -> [OutfitSuggestion] {
         let recent = Set(recentlyWorn)
         let repeats = accepted.filter { recent.contains(Set($0.clothingIDs)) }
-        guard !repeats.isEmpty else { return accepted }
         let newIdeas = accepted.filter { !recent.contains(Set($0.clothingIDs)) }
-        let alreadyShown = Set(newIdeas.map { Set($0.clothingIDs) })
+        let shoes = Set(candidates.filter { $0.category.outfitSlot == .shoes }.map(\.id))
+        func shoeID(_ suggestion: OutfitSuggestion) -> UUID? {
+            suggestion.clothingIDs.first(where: shoes.contains)
+        }
+        let usedShoes = Set(newIdeas.compactMap(shoeID))
+        if newIdeas.count == 3, usedShoes.count == min(3, shoes.count) { return accepted }
+        let alreadyShown = Set(accepted.map { Set($0.clothingIDs) })
         let moreIdeas = OutfitRules.localSuggestions(from: candidates, preferences: preferences, recentlyWorn: recentlyWorn)
             .filter {
                 let ids = Set($0.clothingIDs)
                 return !recent.contains(ids) && !alreadyShown.contains(ids)
             }
-        return Array((newIdeas + moreIdeas + repeats).prefix(3))
+        let variedIdeas = OutfitRules.preferDifferentShoes(newIdeas + moreIdeas, shoeID: shoeID)
+        return Array((variedIdeas + repeats).prefix(3))
     }
 
     func applyWeather(_ weather: CurrentOutfitWeather) {

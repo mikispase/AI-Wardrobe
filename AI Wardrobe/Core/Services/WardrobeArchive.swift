@@ -14,6 +14,7 @@ nonisolated struct WardrobeArchiveManifest: Codable, Sendable {
         let description: String
         let favorite: Bool
         let createdAt: Date
+        var hasEnglishAnalysis: Bool?
         var photoSize: Int = 0
         var cutoutSize: Int = 0
     }
@@ -78,9 +79,9 @@ nonisolated enum WardrobeArchiveError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidFile: String(localized: "This file is not a complete AI Wardrobe backup.")
-        case .unsupportedVersion: String(localized: "This backup was made with a different version of AI Wardrobe.")
-        case .photoUnavailable: String(localized: "A wardrobe photo could not be read. Check the photo and try again.")
+        case .invalidFile: AppLanguage.current.resolve("This file is not a complete AI Wardrobe backup.")
+        case .unsupportedVersion: AppLanguage.current.resolve("This backup was made with a different version of AI Wardrobe.")
+        case .photoUnavailable: AppLanguage.current.resolve("A wardrobe photo could not be read. Check the photo and try again.")
         }
     }
 }

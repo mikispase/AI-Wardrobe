@@ -32,19 +32,19 @@ enum CurrentWeatherError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notConfigured:
-            String(localized: "Add your OpenWeather key to use current weather.")
+            AppLanguage.current.resolve("Add your OpenWeather key to use current weather.")
         case .invalidKey:
-            String(localized: "OpenWeather rejected this key. Check it or enter a new key.")
+            AppLanguage.current.resolve("OpenWeather rejected this key. Check it or enter a new key.")
         case .keyStorage:
-            String(localized: "The weather key couldn’t be accessed in Keychain.")
+            AppLanguage.current.resolve("The weather key couldn’t be accessed in Keychain.")
         case .quotaExceeded:
-            String(localized: "The OpenWeather usage limit was reached. Choose the weather manually for now.")
+            AppLanguage.current.resolve("The OpenWeather usage limit was reached. Choose the weather manually for now.")
         case .locationPermission:
-            String(localized: "Allow location access in Settings to use local weather, or choose the weather manually.")
+            AppLanguage.current.resolve("Allow location access in Settings to use local weather, or choose the weather manually.")
         case .locationUnavailable:
-            String(localized: "Your location couldn’t be found. Try again or choose the weather manually.")
+            AppLanguage.current.resolve("Your location couldn’t be found. Try again or choose the weather manually.")
         case .weatherUnavailable:
-            String(localized: "Current weather is unavailable. Try again or choose the weather manually.")
+            AppLanguage.current.resolve("Current weather is unavailable. Try again or choose the weather manually.")
         }
     }
 }
@@ -97,6 +97,36 @@ struct OpenWeatherService: CurrentWeatherProviding {
 
     func currentWeather() async throws -> CurrentOutfitWeather {
         guard let key = try keys.read() else { throw CurrentWeatherError.notConfigured }
+        let (data, status, latitude) = try await load(path: "/data/2.5/weather", key: key)
+        return try OpenWeatherResponse.decodeWeather(data, statusCode: status, latitude: latitude)
+    }
+
+    func forecast(on date: Date, timeZone: TimeZone) async throws -> CurrentOutfitWeather {
+        guard let key = try keys.read() else { throw CurrentWeatherError.notConfigured }
+        let (data, status, latitude) = try await load(path: "/data/2.5/forecast", key: key)
+        try OpenWeatherResponse.checkStatus(status)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let forecast = try decoder.decode(OpenWeatherForecast.self, from: data)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: forecast.city.timezone) ?? timeZone
+        var requestedDay = Calendar(identifier: .gregorian)
+        requestedDay.timeZone = timeZone
+        let components = requestedDay.dateComponents([.year, .month, .day], from: date)
+        guard let localDate = calendar.date(from: components),
+              let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: localDate),
+              let entry = forecast.list.filter({
+                  calendar.isDate(Date(timeIntervalSince1970: $0.dt), inSameDayAs: noon)
+              }).min(by: {
+                  abs($0.dt - noon.timeIntervalSince1970) < abs($1.dt - noon.timeIntervalSince1970)
+              }) else { throw CurrentWeatherError.weatherUnavailable }
+        return try OpenWeatherResponse(
+            name: forecast.city.name, main: entry.main, weather: entry.weather,
+            dt: entry.dt, timezone: forecast.city.timezone
+        ).outfitWeather(latitude: latitude)
+    }
+
+    private func load(path: String, key: String) async throws -> (Data, Int, Double) {
         let position = try await requestLocation()
         try Task.checkCancellation()
 
@@ -105,7 +135,7 @@ struct OpenWeatherService: CurrentWeatherProviding {
         var components = URLComponents()
         components.scheme = "https"
         components.host = "api.openweathermap.org"
-        components.path = "/data/2.5/weather"
+        components.path = path
         components.queryItems = [
             URLQueryItem(name: "appid", value: key),
             URLQueryItem(name: "lat", value: String(latitude)),
@@ -124,7 +154,7 @@ struct OpenWeatherService: CurrentWeatherProviding {
             throw CurrentWeatherError.weatherUnavailable
         }
         guard let http = response.1 as? HTTPURLResponse else { throw CurrentWeatherError.weatherUnavailable }
-        return try OpenWeatherResponse.decodeWeather(response.0, statusCode: http.statusCode, latitude: latitude)
+        return (response.0, http.statusCode, latitude)
     }
 
     private func requestLocation() async throws -> CLLocation {
@@ -152,6 +182,22 @@ struct OpenWeatherService: CurrentWeatherProviding {
     }
 }
 
+private struct OpenWeatherForecast: Decodable {
+    struct City: Decodable {
+        let name: String
+        let timezone: Int
+    }
+
+    struct Entry: Decodable {
+        let dt: TimeInterval
+        let main: OpenWeatherResponse.Temperatures
+        let weather: [OpenWeatherResponse.Condition]
+    }
+
+    let city: City
+    let list: [Entry]
+}
+
 struct OpenWeatherResponse: Decodable {
     struct Temperatures: Decodable {
         let temp: Double
@@ -162,6 +208,22 @@ struct OpenWeatherResponse: Decodable {
         let id: Int
         let description: String
         let icon: String
+
+        var localizedDescription: String {
+            let language = AppLanguage.selected
+            guard language != .english else { return description }
+            let label: LocalizedStringResource = switch id {
+            case 200..<300: "Thunderstorm"
+            case 300..<400: "Drizzle"
+            case 500..<600: "Rain"
+            case 600..<700: "Snow"
+            case 700..<800: "Reduced visibility"
+            case 800: "Clear skies"
+            case 801...804: "Cloudy"
+            default: "Current conditions"
+            }
+            return language.resolve(label)
+        }
 
         var symbolName: String {
             switch id {
@@ -183,25 +245,35 @@ struct OpenWeatherResponse: Decodable {
     let timezone: Int
 
     static func decodeWeather(_ data: Data, statusCode: Int, latitude: Double) throws -> CurrentOutfitWeather {
+        try checkStatus(statusCode)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let response = try? decoder.decode(Self.self, from: data) else {
+            throw CurrentWeatherError.weatherUnavailable
+        }
+        return try response.outfitWeather(latitude: latitude)
+    }
+
+    static func checkStatus(_ statusCode: Int) throws {
         switch statusCode {
         case 200..<300: break
         case 401, 403: throw CurrentWeatherError.invalidKey
         case 429: throw CurrentWeatherError.quotaExceeded
         default: throw CurrentWeatherError.weatherUnavailable
         }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let response = try? decoder.decode(Self.self, from: data),
-              let condition = response.weather.first else { throw CurrentWeatherError.weatherUnavailable }
-        let observedAt = Date(timeIntervalSince1970: response.dt)
+    }
+
+    func outfitWeather(latitude: Double) throws -> CurrentOutfitWeather {
+        guard let condition = weather.first else { throw CurrentWeatherError.weatherUnavailable }
+        let observedAt = Date(timeIntervalSince1970: dt)
         return CurrentOutfitWeather(
-            locality: response.name ?? "",
-            temperature: Measurement(value: response.main.temp, unit: .celsius),
-            apparentTemperature: Measurement(value: response.main.feelsLike, unit: .celsius),
-            condition: condition.description,
+            locality: name ?? "",
+            temperature: Measurement(value: main.temp, unit: .celsius),
+            apparentTemperature: Measurement(value: main.feelsLike, unit: .celsius),
+            condition: condition.localizedDescription,
             symbolName: condition.symbolName,
             observedAt: observedAt,
-            season: Season.localSeason(on: observedAt, latitude: latitude, utcOffset: response.timezone)
+            season: Season.localSeason(on: observedAt, latitude: latitude, utcOffset: timezone)
         )
     }
 }

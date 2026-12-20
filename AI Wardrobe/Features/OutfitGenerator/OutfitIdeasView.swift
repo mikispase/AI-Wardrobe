@@ -55,11 +55,11 @@ struct OutfitIdeasView: View {
 
     private var preferencesSummary: some View {
         let preferences = model.generationPreferences
-        let summary = ListFormatter.localizedString(byJoining: [
-            String(localized: preferences.occasion.title),
-            String(localized: preferences.weather.title),
-            String(localized: preferences.season.title)
-        ])
+        let summary = [
+            AppLanguage.current.resolve(preferences.occasion.title),
+            AppLanguage.current.resolve(preferences.weather.title),
+            AppLanguage.current.resolve(preferences.season.title)
+        ].formatted(.list(type: .and).locale(AppLanguage.current.locale))
         return Label(summary, systemImage: "slider.horizontal.3")
             .font(.subheadline)
             .foregroundStyle(.secondary)
