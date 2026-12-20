@@ -1,0 +1,169 @@
+import SwiftData
+import SwiftUI
+
+struct HomeView: View {
+    let clothing: any ClothingRepository
+    let outfits: any OutfitRepository
+    let images: any ImageStoring
+    let ai: any ClothingAnalyzing
+    let generate: () -> Void
+    let showCategory: (ClothingCategory?) -> Void
+    let showSaved: () -> Void
+
+    @Query(sort: \ClothingItem.createdAt, order: .reverse) private var items: [ClothingItem]
+    @Query(sort: \Outfit.createdAt, order: .reverse) private var saved: [Outfit]
+
+    @State private var isGenerateButtonVisible = true
+
+    private var categories: [ClothingCategory] { HomeViewModel.categories(in: items) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                hero
+                statistics
+                if !categories.isEmpty { categoryLinks }
+                recentClothing
+                savedOutfits
+            }
+            .frame(maxWidth: 720)
+            .padding()
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("AI Wardrobe")
+        .toolbar {
+            if !isGenerateButtonVisible {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Generate Outfit", systemImage: "sparkles", action: generate)
+                }
+            }
+        }
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: "hanger")
+                .font(.title2.weight(.medium))
+                .accessibilityHidden(true)
+            Text("Style your wardrobe")
+                .font(.system(.largeTitle, design: .serif).weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Button("Generate Outfit", systemImage: "sparkles", action: generate)
+                .buttonStyle(.borderedProminent)
+                .onScrollVisibilityChange(threshold: 0.01) { isVisible in
+                    isGenerateButtonVisible = isVisible
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(24)
+        .background(.background, in: .rect(cornerRadius: 24))
+    }
+
+    private var statistics: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 12) { statisticTiles }
+            VStack(spacing: 8) { statisticTiles }
+        }
+    }
+
+    @ViewBuilder private var statisticTiles: some View {
+        HomeStatisticTile(title: "Clothing Items", count: items.count)
+        HomeStatisticTile(title: "Categories", count: categories.count)
+        HomeStatisticTile(title: "Saved Outfits", count: saved.count)
+    }
+
+    private var categoryLinks: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Categories").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(categories) { category in
+                        Button { showCategory(category) } label: { Text(category.title) }
+                            .buttonStyle(.bordered)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private var recentClothing: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HomeSectionHeader(title: "Recently Added", actionTitle: "View Wardrobe") { showCategory(nil) }
+            if items.isEmpty {
+                Text("Your latest additions will appear here.").foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(items.prefix(6)) { item in
+                            NavigationLink {
+                                ClothingDetail(item: item, repository: clothing, images: images, ai: ai)
+                            } label: {
+                                ClothingCard(item: item, images: images).frame(width: 145)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+    }
+
+    private var savedOutfits: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HomeSectionHeader(title: "Saved Outfits", actionTitle: "View All", action: showSaved)
+            if saved.isEmpty {
+                Text("Save an outfit to find it here later.").foregroundStyle(.secondary)
+            } else {
+                ForEach(saved.prefix(3)) { outfit in
+                    NavigationLink {
+                        SavedOutfitDetail(outfit: outfit, repository: outfits, images: images)
+                    } label: {
+                        SavedOutfitRow(outfit: outfit, images: images)
+                            .padding(12)
+                            .background(.background, in: .rect(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+private struct HomeStatisticTile: View {
+    let title: LocalizedStringKey
+    let count: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(count, format: .number).font(.title2.monospacedDigit())
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.background, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct HomeSectionHeader: View {
+    let title: LocalizedStringKey
+    let actionTitle: LocalizedStringKey
+    let action: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(actionTitle, action: action).font(.subheadline)
+            }
+            VStack(alignment: .leading) {
+                Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Button(actionTitle, action: action).font(.subheadline)
+            }
+        }
+    }
+}
