@@ -16,7 +16,8 @@ enum WardrobeChatTranslation: LocalizedError {
     }
 
     static func supports(_ code: String) -> Bool {
-        TranslateLanguage.allLanguages().contains(TranslateLanguage(rawValue: code))
+        AppLanguage(rawValue: code) != nil
+            && TranslateLanguage.allLanguages().contains(TranslateLanguage(rawValue: code))
     }
 
     static func language(for text: String, previous: String?, appLanguage: AppLanguage = .selected) -> String {
@@ -102,11 +103,10 @@ enum WardrobeChatTranslation: LocalizedError {
     static func translate(
         _ texts: [String], from source: String, to target: String, downloading: (Bool) -> Void
     ) async throws -> [String] {
+        guard supports(source), supports(target) else { throw WardrobeChatTranslation.unavailable }
         guard source != target else { return texts }
-        let languages = TranslateLanguage.allLanguages()
         let from = TranslateLanguage(rawValue: source)
         let to = TranslateLanguage(rawValue: target)
-        guard languages.contains(from), languages.contains(to) else { throw WardrobeChatTranslation.unavailable }
         let translator = Translator.translator(options: TranslatorOptions(sourceLanguage: from, targetLanguage: to))
         do {
             if [from, to].contains(where: needsDownload) {

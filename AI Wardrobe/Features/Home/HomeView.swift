@@ -88,9 +88,9 @@ struct HomeView: View {
 
     @ViewBuilder private var secondaryActions: some View {
         Button("Create Outfit", systemImage: "plus") { openOutfitSheet(.manual) }
-            .buttonStyle(.bordered)
+            .buttonStyle(.glass)
         Button("Calendar", systemImage: "calendar") { openOutfitSheet(.calendar) }
-            .buttonStyle(.bordered)
+            .buttonStyle(.glass)
     }
 
     private var statistics: some View {

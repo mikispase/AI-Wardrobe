@@ -32,7 +32,7 @@ struct WardrobeChatView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                             Button("Stop Waiting") { model.cancel() }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.glass)
                         }
                     } else if model.isResponding {
                         ChatTypingIndicator()
@@ -90,7 +90,7 @@ struct WardrobeChatView: View {
             starter("Give me a work outfit for tomorrow.")
             starter("How many black clothing items do I have?")
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.glass)
     }
 
     private func starter(_ prompt: LocalizedStringResource) -> some View {
@@ -108,34 +108,29 @@ struct WardrobeChatView: View {
             if availability != .available {
                 Text(availability.message).font(.footnote).foregroundStyle(.secondary)
             }
-            HStack(alignment: .bottom, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 8) {
                 TextField("Ask about your wardrobe", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($composerFocused)
                     .textFieldStyle(.plain)
-                    .padding(.leading, 16)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 14)
                     .frame(minHeight: 52, alignment: .leading)
                     .disabled(availability != .available)
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
 
                 Button {
                     send(draft)
                 } label: {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(canSend ? Color(uiColor: .systemBackground) : Color.secondary)
-                        .frame(width: 32, height: 32)
-                        .background(canSend ? Color.primary : Color.primary.opacity(0.08), in: .circle)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
+                        .font(.body.weight(.semibold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
                 .accessibilityLabel("Send")
                 .disabled(!canSend)
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
             }
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
         }
         .frame(maxWidth: 680)
         .padding(.horizontal)
@@ -229,7 +224,8 @@ struct WardrobeChatView: View {
                             Text(verbatim: piece.name).font(.caption)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 14))
                     .disabled(model.isResponding)
                 }
             }

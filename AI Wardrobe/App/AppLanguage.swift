@@ -8,8 +8,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case italian = "it"
     case macedonian = "mk"
     case albanian = "sq"
-    case serbian = "sr"
-    case russian = "ru"
     case spanish = "es"
 
     static let preferenceKey = "appLanguage"
@@ -35,8 +33,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .italian: "Italiano"
         case .macedonian: "Македонски"
         case .albanian: "Shqip"
-        case .serbian: "Српски"
-        case .russian: "Русский"
         case .spanish: "Español"
         }
     }
